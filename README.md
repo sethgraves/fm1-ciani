@@ -8,26 +8,37 @@ across the stereo field.
 
 ## Where it is
 
-Step 3 of 6: an FM pair (two sines, one bending the other, after the Buchla 259's complex oscillator), the 259's
-wavefolder, then a model of the Buchla 292 low pass gate, struck on a steady pulse. The screen shows the vactrol's light as a lamp.
+v2: four Buchla-style voices (an FM pair after the 259's complex oscillator, the 259's wavefolder, then a model of
+the 292 low pass gate) struck by a short pattern that a Source of Uncertainty keeps changing. The keys steer the
+pattern to a new root; they don't play notes. The screen shows the vactrol's light as a lamp, and the pattern under it.
 
 | Step | | |
 | --- | --- | --- |
 | 1 | One note: a sine through the low pass gate | done |
 | 2 | The complex oscillator (an FM pair) into the gate | done |
-| 3 | The wavefolder between them | **now** |
-| 4 | v2: sequencer, Source of Uncertainty, playable keys | |
+| 3 | The wavefolder between them | done |
+| 4 | v2: sequencer, Source of Uncertainty, steering from the keys | **now** |
 | 5 | v3: movement across the stereo field | |
 | 6 | Macros, presets, release | |
 
-## The controls (step 3)
+## The controls (v2)
 
 | Control | |
 | --- | --- |
-| PLAY | the pulse on / off (the last strike rings out) |
-| K1 to K4 | PITCH (from A3), RATE (strikes a second), STRIKE (how hard), DECAY (the vactrol's fall) |
-| SELECT | the second page: RATIO (the modulator's pitch over the carrier's), INDEX (how hard it pushes), FOLD (the wavefolder), RES (the gate's lowpass resonance, 0 is combo mode) |
-| SAVE | keeps it for the next power-on |
+| PLAY | the pattern on / off (the last notes ring out) |
+| SEQ | a new pattern |
+| KEYS, OCT - / + | move the pattern to that key, or an octave |
+| SELECT | the page, 1 to 3 |
+| Page 1 | ROOT, RATE (steps a second), STRIKE (how hard), DECAY (the vactrol's fall) |
+| Page 2 | RATIO (the modulator's pitch over the carrier's), INDEX (how hard it pushes), FOLD (the wavefolder), RES (the gate's lowpass resonance, 0 is combo mode) |
+| Page 3 | LENGTH (steps), UNCERT (the Source of Uncertainty), BLOOM (how much a strike brightens its note) |
+| SAVE | keeps it all, the pattern too |
+
+## The Source of Uncertainty
+
+One amount drives three kinds of chance, after Buchla's random modules: a played step may move its note for good,
+so the pattern slowly mutates; two slow random walks lean on each note's fold and decay; and a step may not play
+this time round, while each strike lands a little harder or softer. At 0 the pattern repeats exactly.
 
 ## The gate
 

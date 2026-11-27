@@ -1,96 +1,61 @@
-# CIANI in the host simulator: python3 base/tools/build.py app --host, then
+# CIANI v2 in the host simulator: python3 base/tools/build.py app --host, then
 #   app/build/host/ciani_host app/tests/basic.txt OUTDIR
 wait 600
 expect playing 1
-wav pluck-default.wav
-wait 6000
+expect length 8
+expect uncert 30
+wav v2-default.wav
+wait 12000
 wavstop
-shot playing.png
-expect strikes >10
-# short and dry
-turn K4 -25
-wait 800
-wav pluck-short.wav
-wait 5000
+shot v2-playing.png
+expect strikes >20
+# no uncertainty: the pattern repeats as it is
+turn SELECT 2
+expect length 8
+turn K2 -15
+expect uncert 0
+wav v2-fixed.wav
+wait 10000
 wavstop
-expect decay 0
-# long and bouncy, struck hard
-turn K4 50
-turn K3 20
-wait 800
-wav pluck-long.wav
-wait 6000
+# steer: the keys move the pattern (F3 is key 0; key 7 is C4)
+key 7 down
+key 7 up
+expect root 60
+wait 3000
+key 2 down
+key 2 up
+expect root 55
+wait 3000
+# a lot of uncertainty, a longer pattern, more bloom
+turn K1 8
+expect length 16
+turn K2 40
+expect uncert 80
+turn K3 25
+expect bloom 90
+wav v2-uncertain.wav
+wait 16000
 wavstop
-expect decay 100
-# faster, quieter strikes, back to the middle decay
-turn K4 -25
-turn K3 -30
-turn K2 20
-wait 800
-wav pluck-fast-soft.wav
-wait 5000
+expect mutations >2
+shot v2-page3.png
+# a new pattern
+tap SEQ
+wait 200
+# faster, bells, folded: the bubbles
+turn SELECT -1
+turn K1 7
+expect ratio 276
+turn K3 10
+expect fold 50
+turn SELECT -1
+turn K2 8
+expect rate 80
+turn K4 -10
+expect decay 20
+wav v2-bubbles.wav
+wait 12000
 wavstop
-# STOP: the last strike rings out
+# STOP: the last notes ring out
 tap PLAY
 wait 3000
 expect playing 0
-# step 2: the FM pair, on page 2
-tap PLAY
-turn SELECT 1
-expect ratio 100
-expect index 30
-wav fm-default.wav
-wait 5000
-wavstop
-shot page2.png
-# deeper
-turn K2 25
-expect index 80
-wav fm-deep.wav
-wait 5000
-wavstop
-# a bell: 2.76, gentler
-turn K1 7
-turn K2 -15
-expect ratio 276
-wav fm-bell.wav
-wait 5000
-wavstop
-# harmonic, an octave up, struck with the long decay
-turn K1 -2
-expect ratio 200
-turn SELECT -1
-turn K4 20
-wav fm-octave-long.wav
-wait 5000
-wavstop
-# step 3: the wavefolder, page 2 K3. Back to the middle decay, ratio 1, gentle index
-turn K4 -20
-turn SELECT 1
-turn K1 -5
-expect ratio 100
-turn K2 -10
-expect index 30
-turn K3 -15
-expect fold 0
-wav fold-0.wav
-wait 4000
-wavstop
-turn K3 20
-expect fold 40
-wav fold-40.wav
-wait 4000
-wavstop
-turn K3 30
-expect fold 100
-wav fold-100.wav
-wait 4000
-wavstop
-shot page2-fold.png
-# folded bell
-turn K1 7
-turn K3 -20
-expect ratio 276
-wav fold-bell.wav
-wait 4000
-wavstop

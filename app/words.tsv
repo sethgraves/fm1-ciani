@@ -2,7 +2,6 @@
 # CIANI's words for a screen reader (fm1-reader): the text on the screen <TAB> what to say.
 # url: https://sethgraves.github.io/fm1-ciani/words/
 CIANI	chani
-PITCH	pitch
 RATE	rate
 STRIKE	strike
 DECAY	decay
@@ -19,3 +18,10 @@ RATIO	ratio
 INDEX	index
 FM PAIR	F M pair
 FOLD	fold
+ROOT	root
+LENGTH	length
+UNCERT	uncertainty
+BLOOM	bloom
+NEW PATTERN	new pattern
+PAGE 3	page three
+SAVED	saved
