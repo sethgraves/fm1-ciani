@@ -34,3 +34,33 @@ wavstop
 tap PLAY
 wait 3000
 expect playing 0
+# step 2: the FM pair, on page 2
+tap PLAY
+turn SELECT 1
+expect ratio 100
+expect index 30
+wav fm-default.wav
+wait 5000
+wavstop
+shot page2.png
+# deeper
+turn K2 25
+expect index 80
+wav fm-deep.wav
+wait 5000
+wavstop
+# a bell: 2.76, gentler
+turn K1 7
+turn K2 -15
+expect ratio 276
+wav fm-bell.wav
+wait 5000
+wavstop
+# harmonic, an octave up, struck with the long decay
+turn K1 -2
+expect ratio 200
+turn SELECT -1
+turn K4 20
+wav fm-octave-long.wav
+wait 5000
+wavstop

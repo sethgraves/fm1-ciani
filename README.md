@@ -8,25 +8,25 @@ across the stereo field.
 
 ## Where it is
 
-Step 1 of 6: one sine through a model of the Buchla 292 low pass gate, struck on a steady pulse. The screen shows
-the vactrol's light as a lamp.
+Step 2 of 6: an FM pair (two sines, one bending the other, after the Buchla 259's complex oscillator) through a
+model of the Buchla 292 low pass gate, struck on a steady pulse. The screen shows the vactrol's light as a lamp.
 
 | Step | | |
 | --- | --- | --- |
-| 1 | One note: a sine through the low pass gate | **now** |
-| 2 | The complex oscillator (an FM pair) into the gate | |
+| 1 | One note: a sine through the low pass gate | done |
+| 2 | The complex oscillator (an FM pair) into the gate | **now** |
 | 3 | The wavefolder between them | |
 | 4 | v2: sequencer, Source of Uncertainty, playable keys | |
 | 5 | v3: movement across the stereo field | |
 | 6 | Macros, presets, release | |
 
-## The controls (step 1)
+## The controls (step 2)
 
 | Control | |
 | --- | --- |
 | PLAY | the pulse on / off (the last strike rings out) |
 | K1 to K4 | PITCH (from A3), RATE (strikes a second), STRIKE (how hard), DECAY (the vactrol's fall) |
-| SELECT | the second page: RES, the gate's lowpass resonance (0 is combo mode) |
+| SELECT | the second page: RATIO (the modulator's pitch over the carrier's), INDEX (how hard it pushes), RES (the gate's lowpass resonance, 0 is combo mode) |
 | SAVE | keeps it for the next power-on |
 
 ## The gate

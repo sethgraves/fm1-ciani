@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 Seth Graves; built on fm1-base by Charles Vestal */
-/* The voice (gate.h). One compilation unit, -O2. */
+/* The voice (gate.h). One compilation unit, -O2.
+ * Step 2: the complex oscillator. Two sines, the modulator bending the carrier's phase (phase modulation, which
+ * sounds as FM and stays in tune at any depth), as a Buchla 259's modulation oscillator on its principal one. */
 #include "gate.h"
 #include "fastmath.h"
 
@@ -33,7 +35,8 @@ static gt_state_t cur, pend;
 static volatile uint8_t pend_full;
 
 /* the render's state */
-static uint32_t ph;                    /* the sine's phase, 2^32 a turn */
+static uint32_t ph;                    /* the carrier's phase, 2^32 a turn */
+static uint32_t phm;                   /* the modulator's */
 static float clk;                      /* the strike clock, 0..1 a period */
 static uint32_t pulse_left;            /* samples left in this strike's pulse */
 static float vac;                      /* the vactrol, 0 dark .. 1 fully lit */
@@ -55,8 +58,10 @@ void gt_init(void)
     cur.strike = 0.6f;
     cur.decay = 0.5f;
     cur.res = 0.0f;
+    cur.ratio = 1.0f;
+    cur.index = 0.0f;
     cur.playing = 0;
-    ph = 0;
+    ph = phm = 0;
     clk = 0.999f;                      /* the first strike comes at once */
     pulse_left = 0;
     vac = vx = vo = u1 = 0.0f;
@@ -81,6 +86,13 @@ void gt_panic(void)
     cur.playing = 0;
 }
 
+static inline float sine_at(uint32_t p)
+{
+    uint32_t ix = p >> FBITS;
+    float f = (float)(p & ((1u << FBITS) - 1u)) * (1.0f / (float)(1u << FBITS));
+    return sint[ix] + (sint[ix + 1] - sint[ix]) * f;
+}
+
 #define BLK 64u
 
 static void block(int32_t *out, uint32_t k, float gain)
@@ -93,6 +105,8 @@ static void block(int32_t *out, uint32_t k, float gain)
     const float clk_inc = fm_clampf(cur.rate, 0.05f, 40.0f) * h;
     const uint32_t inc = (uint32_t)(fm_maxf(cur.hz, 0.0f) * (4294967296.0f / GT_SR) + 0.5f);
     const float res = fm_clampf(cur.res, 0.0f, 0.95f);
+    const uint32_t incm = (uint32_t)(fm_maxf(cur.hz * cur.ratio, 0.0f) * (4294967296.0f / GT_SR) + 0.5f);
+    const float index = fm_clampf(cur.index, 0.0f, 10.0f);
     float g0 = gain_now, dg = (gain - gain_now) / (float)k, pk = gt_peak;
     uint32_t j;
 
@@ -143,12 +157,15 @@ static void block(int32_t *out, uint32_t k, float gain)
             r = b1;
         }
 
-        /* the sine in */
+        /* the FM pair in: the modulator, then the carrier with its phase pushed by it */
         {
-            uint32_t ix = ph >> FBITS;
-            float f = (float)(ph & ((1u << FBITS) - 1u)) * (1.0f / (float)(1u << FBITS));
-            u = 0.8f * (sint[ix] + (sint[ix + 1] - sint[ix]) * f);
+            float m = sine_at(phm), turns = index * m * (1.0f / FM_TWO_PI);
+            turns -= (float)(int32_t)turns;
+            if (turns < 0.0f)
+                turns += 1.0f;
+            u = 0.8f * sine_at(ph + (uint32_t)(turns * 4294967040.0f));
             ph += inc;
+            phm += incm;
         }
 
         /* trapezoidal step: (I - hA/2) x_n = (I + hA/2) x_n-1 + (h/2) B (u_n + u_n-1) */
