@@ -78,7 +78,6 @@ typedef struct {
 /* ---- a layer ---- */
 typedef struct {
     voice_t v[NV];
-    float clk;                         /* the step clock, 0..1 a step */
     float walk_fold, walk_decay;       /* the smooth random walks, -1..1 */
     uint8_t seed_seen;
 } layer_t;
@@ -88,6 +87,8 @@ static layer_t L[GT_LAYERS];
 static gt_state_t cur, pend;
 static volatile uint8_t pend_full;
 
+static float clk;                      /* the shared clock, 0..1 a tick */
+static uint32_t tick;                  /* ticks since it started */
 static uint32_t rng = 0x9E3779B9u;
 static float gain_now;
 
@@ -109,13 +110,15 @@ static inline uint32_t rnd(void)       /* xorshift32 */
 static inline float rnd01(void) { return (float)(rnd() >> 8) * (1.0f / 16777216.0f); }
 static inline float rnd11(void) { return rnd01() * 2.0f - 1.0f; }
 
-/* a new pattern: a wandering line, a rest here and there, the first step always a note */
+/* a new pattern: a line that mostly moves a note at a time or stays, a rest here and there, the first step always
+ * a note */
 static void pattern_new(int l)
 {
-    int i, d = (int)(rnd() % 5u);
+    int i, d = (int)(rnd() % 4u);
     for (i = 0; i < GT_STEPS; i++) {
         if (i) {
-            d += (int)(rnd() % 5u) - 2;
+            const uint32_t r = rnd() % 10u;
+            d += r < 3u ? 0 : r < 6u ? 1 : r < 9u ? -1 : ((rnd() & 1u) ? 2 : -2);
             if (d < 0)
                 d = -d;
             if (d > GT_DEGREES - 1)
@@ -153,9 +156,8 @@ void gt_init(void)
         layer_t z = {0};
         gt_layer_t c = {0};
         L[l] = z;
-        L[l].clk = 0.999f;             /* the first step comes at once */
         c.root_hz = 220.0f;
-        c.rate = 4.0f;
+        c.ticks = GT_TICKS;
         c.strike = 0.6f;
         c.decay = 0.5f;
         c.ratio = 1.0f;
@@ -165,7 +167,10 @@ void gt_init(void)
         gt_pos[l] = GT_STEPS - 1;      /* so the first is step 0 */
         pattern_new(l);
     }
+    cur.tempo = 4.0f;
     cur.playing = 0;
+    clk = 0.999f;                      /* the first tick, and every layer's first step, come at once */
+    tick = 0xFFFFFFFFu;
     gain_now = 0.0f;
     pend_full = 0;
 }
@@ -346,9 +351,9 @@ static void step(int l)
         return;
     }
     gt_skipped[l] = 0;
-    /* stepped: the note may move for good, a step or two along the set */
-    if (rnd01() < u * 0.15f) {
-        int d = (int)gt_deg[l][p] + ((rnd() & 1u) ? 1 : -1) * (1 + (int)(rnd() & 1u));
+    /* stepped: the note may move for good, one along the set */
+    if (rnd01() < u * 0.08f) {
+        int d = (int)gt_deg[l][p] + ((rnd() & 1u) ? 1 : -1);
         if (d < 0)
             d = -d;
         if (d > GT_DEGREES - 1)
@@ -371,14 +376,14 @@ static void step(int l)
 static void block(int32_t *out, uint32_t k, float gain)
 {
     const float hh = 0.5f / GT_SR;
-    float clk_inc[GT_LAYERS], res[GT_LAYERS], index[GT_LAYERS], bloom[GT_LAYERS], lvl[GT_LAYERS];
+    const float clk_inc = fm_clampf(cur.tempo, 0.05f, 20.0f) * (float)GT_TICKS * (1.0f / GT_SR);
+    float res[GT_LAYERS], index[GT_LAYERS], bloom[GT_LAYERS], lvl[GT_LAYERS];
     float g0 = gain_now, dg = (gain - gain_now) / (float)k;
     uint32_t j;
     int i, l;
 
     for (l = 0; l < GT_LAYERS; l++) {
         const gt_layer_t *c = &cur.layer[l];
-        clk_inc[l] = fm_clampf(c->rate, 0.05f, 40.0f) * (1.0f / GT_SR);
         res[l] = fm_clampf(c->res, 0.0f, 0.95f);
         index[l] = fm_clampf(c->index, 0.0f, 10.0f);
         bloom[l] = fm_clampf(c->bloom, 0.0f, 1.0f) * 6.0f;   /* radians of index at full light */
@@ -388,17 +393,22 @@ static void block(int32_t *out, uint32_t k, float gain)
     for (j = 0; j < k; j++) {
         float mix = 0.0f;
         const int fresh = (j & (COEF_N - 1u)) == 0;
+        /* the shared clock: a tick falls on its sample, and each layer steps on the ticks that are its own */
+        if (cur.playing) {
+            clk += clk_inc;
+            if (clk >= 1.0f) {
+                clk -= 1.0f;
+                tick++;
+                for (l = 0; l < GT_LAYERS; l++) {
+                    const uint32_t t = cur.layer[l].ticks ? cur.layer[l].ticks : GT_TICKS;
+                    if (tick % t == 0u)
+                        step(l);
+                }
+            }
+        }
         for (l = 0; l < GT_LAYERS; l++) {
             layer_t *ly = &L[l];
             float sum = 0.0f;
-            /* the clock: a step falls on its sample */
-            if (cur.playing) {
-                ly->clk += clk_inc[l];
-                if (ly->clk >= 1.0f) {
-                    ly->clk -= 1.0f;
-                    step(l);
-                }
-            }
             for (i = 0; i < NV; i++) {
                 voice_t *v = &ly->v[i];
                 float drive, u, rx, ro;

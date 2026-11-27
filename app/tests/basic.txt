@@ -4,6 +4,8 @@ wait 600
 expect playing 1
 expect layer 0
 expect length 8
+expect speed 12
+expect tempo 40
 wav layers-default.wav
 wait 20000
 wavstop
@@ -16,6 +18,7 @@ expect level 0
 turn ALGO 1
 expect layer 1
 expect length 5
+expect uncert 0
 turn K4 -50
 expect level 0
 wait 1500
@@ -60,6 +63,12 @@ wavstop
 # a new pattern for C
 tap SEQ
 wait 1000
+# slower
+turn PRESET -10
+expect tempo 30
+wav layers-slower.wav
+wait 12000
+wavstop
 # STOP: the last notes ring out
 tap PLAY
 wait 3000

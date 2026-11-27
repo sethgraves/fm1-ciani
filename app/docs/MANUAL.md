@@ -1,7 +1,8 @@
 # CIANI manual (working name, v2)
 
 Three layers, as the several sequences a Buchla cabinet ran at once. Each layer is four Buchla-style voices struck by
-its own short pattern; the layers start with different sounds, speeds and lengths, so they drift against each other.
+its own short pattern. All three run on one shared tempo, each at a simple fraction of it, so they land on one grid;
+their lengths differ, so together they keep shifting.
 Each voice is an FM pair (two sine waves, one bending the
 other's pitch), then a model of the Buchla 259's wavefolder, then a model of the Buchla 292 low pass gate. Each
 strike lights the gate's vactrol; it opens loudness and brightness together, then lets them fall back with a soft,
@@ -11,13 +12,14 @@ The keys steer rather than play: press one and every layer moves to that key tog
 
 - **PLAY**: the layers on or off. The last notes ring out.
 - **ALGO**: the layer to edit, A, B or C. The pages below are that layer's.
+- **PRESET**: the tempo, shared by every layer (beats a second).
 - **SEQ**: a new pattern for that layer.
 - **KEYS**, **OCT -** and **OCT +**: move everything to that key, or an octave down or up.
 - **SELECT**: the page, 1 to 3.
 
 Page 1
 - **PITCH**: the layer's pitch from the root, two octaves either way.
-- **RATE**: steps a second, 0.2 to 16.
+- **SPEED**: the layer's steps against the tempo: 1/4, 1/3, 1/2, 2/3, 1, 3/2, 2, 3 or 4 a beat.
 - **STRIKE**: how hard each note hits. Harder is louder and lights the vactrol longer.
 - **DECAY**: how slowly the vactrol goes dark. Low is short and dry; high is long and bouncy.
 

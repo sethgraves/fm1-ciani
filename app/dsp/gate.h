@@ -9,8 +9,9 @@
  * sequences a Buchla cabinet ran at once. Three layers, each with its own sound, speed and length, so they drift
  * against each other.
  *
- * A pattern: up to 16 steps, each a note from a pentatonic set (any two sound fine together) or a rest, walked at
- * RATE steps a second. The keys steer it: they move every layer's root at once, as one steered a Buchla sequence
+ * A pattern: up to 16 steps, each a note from a pentatonic set (any two sound fine together) or a rest. Every layer
+ * walks its pattern on one shared clock, at a simple fraction of its tempo (x1, x1/2, x1/4 ..), so the layers land on
+ * one grid however their lengths drift. The keys steer it: they move every layer's root at once, as one steered a Buchla sequence
  * rather than playing it.
  *
  * The Source of Uncertainty (after Buchla's 265/266): one amount a layer, 0..1, drives three kinds of chance:
@@ -33,7 +34,7 @@
 
 typedef struct {
     float root_hz;                     /* the pattern's root, its degree 0 */
-    float rate;                        /* steps a second */
+    uint8_t ticks;                     /* the shared clock's ticks a step (GT_TICKS a beat): the layer's speed */
     float strike;                      /* 0..1: how hard (the pulse's current and length) */
     float decay;                       /* 0..1: the vactrol's fall, short and dry .. long and bouncy */
     float res;                         /* 0..1: the gate's lowpass resonance (C3 in), 0 = combo mode */
@@ -48,8 +49,11 @@ typedef struct {
     uint32_t seed;                     /* stirred into the chance when it does (the time it was asked for) */
 } gt_layer_t;
 
+#define GT_TICKS 12                    /* the shared clock's ticks a beat: x4 is 3 a step, x1/4 is 48 */
+
 typedef struct {
     gt_layer_t layer[GT_LAYERS];
+    float tempo;                       /* beats a second, the shared pulse every layer's speed is a fraction of */
     uint8_t playing;                   /* 0: no new strikes (the last ones ring out) */
 } gt_state_t;
 

@@ -10,8 +10,9 @@ across the stereo field.
 
 v2: three layers, as the several sequences a Buchla cabinet ran at once. Each layer is four Buchla-style voices (an
 FM pair after the 259's complex oscillator, the 259's wavefolder, then a model of the 292 low pass gate) struck by
-its own pattern, which a Source of Uncertainty keeps changing. The layers start with different sounds, speeds and
-lengths (8, 5 and 7 steps), so they drift against each other. The keys steer every layer to a new root together;
+its own pattern, which a Source of Uncertainty keeps changing. Every layer runs on one shared tempo, at a simple
+fraction of it (x1, x1/2, x1/4 ..), so they land on one grid; their lengths (8, 5 and 7 steps) never line up, so
+together they keep shifting. The keys steer every layer to a new root together;
 they don't play notes. The screen shows each layer's vactrol light as a lamp, and the edited layer's pattern.
 
 | Step | | |
@@ -29,10 +30,11 @@ they don't play notes. The screen shows each layer's vactrol light as a lamp, an
 | --- | --- |
 | PLAY | the layers on / off (the last notes ring out) |
 | ALGO | the layer to edit: A, B or C |
+| PRESET | the tempo, shared by every layer |
 | SEQ | a new pattern for that layer |
 | KEYS, OCT - / + | move everything to that key, or an octave |
 | SELECT | the page, 1 to 3, for the layer being edited |
-| Page 1 | PITCH (the layer's pitch from the root), RATE (steps a second), STRIKE (how hard), DECAY (the vactrol's fall) |
+| Page 1 | PITCH (the layer's pitch from the root), SPEED (the layer's steps against the tempo, 1/4 to 4), STRIKE (how hard), DECAY (the vactrol's fall) |
 | Page 2 | RATIO (the modulator's pitch over the carrier's), INDEX (how hard it pushes), FOLD (the wavefolder), RES (the gate's lowpass resonance, 0 is combo mode) |
 | Page 3 | LENGTH (steps), UNCERT (the Source of Uncertainty), BLOOM (how much a strike brightens its note), LEVEL (0 is off) |
 | SAVE | keeps it all, the patterns too |

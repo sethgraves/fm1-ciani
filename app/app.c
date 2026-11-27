@@ -6,11 +6,11 @@
  * they do not play notes.
  *
  *   PLAY        the layers on / off (the last notes ring out)
- *   ALGO        the layer to edit: A, B or C
+ *   ALGO        the layer to edit: A, B or C         PRESET      the tempo, shared by every layer
  *   SEQ         a new pattern for that layer
  *   KEYS        move everything to that key            OCT - / +   move it an octave
  *   SELECT      the page, 1 to 3, for the layer being edited:
- *     1  K1 PITCH   the layer's pitch from the root     K2 RATE     steps a second
+ *     1  K1 PITCH   the layer's pitch from the root     K2 SPEED    its steps against the tempo: 1/4 .. 4
  *        K3 STRIKE  how hard each note hits the gate    K4 DECAY    the vactrol's fall, short to long
  *     2  K1 RATIO   the modulator's pitch over the carrier's       K2 INDEX  how hard the modulator pushes
  *        K3 FOLD    the wavefolder                      K4 RES      the gate's lowpass resonance (0: combo mode)
@@ -23,12 +23,12 @@
 #include "gate.h"
 
 /* --------------------------------------------------------------- settings --- */
-#define SET_MAGIC 0x43494135u            /* "CIA5" */
+#define SET_MAGIC 0x43494136u            /* "CIA6" */
 #define ROOT_LO 33                       /* A1 */
 #define ROOT_HI 81                       /* A5 */
 typedef struct {
     int8_t pitch;                        /* PITCH: semitones from the root, -24 .. +24 */
-    uint8_t rate;                        /* RATE: tenths of a step a second, 2 .. 160 */
+    uint8_t speed;                       /* SPEED: a place in SPEEDS */
     uint8_t strike;                      /* STRIKE: 0 .. 100 */
     uint8_t decay;                       /* DECAY: 0 .. 100 */
     uint8_t ratio;                       /* RATIO: a place in RATIOS */
@@ -46,7 +46,8 @@ typedef struct {
     uint32_t magic;
     uint8_t root;                        /* a MIDI note, ROOT_LO .. ROOT_HI: what the keys steer */
     uint8_t playing;
-    uint8_t pad[2];
+    uint8_t tempo;                       /* TEMPO: tenths of a beat a second, 2 .. 120 */
+    uint8_t pad;
     layer_set_t ly[GT_LAYERS];
 } settings_t;
 static settings_t set;
@@ -57,12 +58,18 @@ static uint8_t set_dirty;
 static const uint16_t RATIOS[] = {50, 75, 100, 125, 141, 150, 175, 200, 250, 276, 300, 317, 350, 400, 500, 700};
 #define N_RATIOS ((int32_t)(sizeof RATIOS / sizeof RATIOS[0]))
 
-/* the three layers to start from: A in the middle, B low, slow and long, C high, sparse and bell-like. Their lengths
- * (8, 5, 7) never line up, so together they keep shifting */
+/* a layer's speed against the tempo: the shared clock's ticks a step (GT_TICKS a beat), and how it reads */
+static const uint8_t SPEED_TICKS[] = {48, 36, 24, 18, 12, 8, 6, 4, 3};
+static const char *const SPEED_TEXT[] = {"1/4", "1/3", "1/2", "2/3", "1", "3/2", "2", "3", "4"};
+#define N_SPEEDS ((int32_t)(sizeof SPEED_TICKS / sizeof SPEED_TICKS[0]))
+
+/* the three layers to start from, on one tempo: A in the middle on the beat; B low, at a quarter of it, long and
+ * unchanging, the anchor; C high, at half, sparse and bell-like, the one that wanders. Their lengths (8, 5, 7) never
+ * line up, so together they keep shifting, but always on one grid */
 static const layer_set_t LAYER_DEFAULT[GT_LAYERS] = {
-    {0, 40, 60, 40, 2, 30, 30, 0, 8, 30, 40, 100, {0}, {0}},
-    {-12, 15, 70, 75, 2, 20, 15, 0, 5, 20, 20, 80, {0}, {0}},
-    {12, 25, 45, 30, 9, 25, 40, 0, 7, 50, 60, 70, {0}, {0}},
+    {0, 4, 60, 40, 2, 30, 30, 0, 8, 15, 40, 100, {0}, {0}},
+    {-12, 0, 70, 75, 2, 20, 15, 0, 5, 0, 20, 80, {0}, {0}},
+    {12, 2, 55, 30, 9, 25, 40, 0, 7, 25, 60, 85, {0}, {0}},
 };
 
 static void settings_defaults(void)
@@ -71,6 +78,7 @@ static void settings_defaults(void)
     set.magic = SET_MAGIC;
     set.root = 57;                       /* A3 */
     set.playing = 1;
+    set.tempo = 40;
     for (l = 0; l < GT_LAYERS; l++)
         set.ly[l] = LAYER_DEFAULT[l];
 }
@@ -78,11 +86,12 @@ static void settings_defaults(void)
 static int settings_ok(void)
 {
     int i, l;
-    if (set.magic != SET_MAGIC || set.root < ROOT_LO || set.root > ROOT_HI || set.playing > 1)
+    if (set.magic != SET_MAGIC || set.root < ROOT_LO || set.root > ROOT_HI || set.playing > 1 || set.tempo < 2 ||
+        set.tempo > 120)
         return 0;
     for (l = 0; l < GT_LAYERS; l++) {
         const layer_set_t *y = &set.ly[l];
-        if (y->pitch < -24 || y->pitch > 24 || y->rate < 2 || y->rate > 160 || y->strike > 100 || y->decay > 100 ||
+        if (y->pitch < -24 || y->pitch > 24 || y->speed >= N_SPEEDS || y->strike > 100 || y->decay > 100 ||
             y->ratio >= N_RATIOS || y->index > 100 || y->fold > 100 || y->res > 100 || y->length < 1 ||
             y->length > GT_STEPS || y->uncert > 100 || y->bloom > 100 || y->level > 100)
             return 0;
@@ -107,7 +116,7 @@ static void voice_update(void)
         gt_layer_t *c = &st.layer[l];
         float x = (float)y->index * 0.01f;
         c->root_hz = 440.0f * fm_exp2f(((float)layer_note(l) - 69.0f) * (1.0f / 12.0f));
-        c->rate = (float)y->rate * 0.1f;
+        c->ticks = SPEED_TICKS[y->speed];
         c->strike = (float)y->strike * 0.01f;
         c->decay = (float)y->decay * 0.01f;
         c->ratio = (float)RATIOS[y->ratio] * 0.01f;
@@ -119,6 +128,7 @@ static void voice_update(void)
         c->bloom = (float)y->bloom * 0.01f;
         c->level = (float)y->level * 0.01f;
     }
+    st.tempo = (float)set.tempo * 0.1f;
     st.playing = set.playing;
     st_dirty = 1;
 }
@@ -241,7 +251,7 @@ void app_say(const char *a, const char *b)
 }
 
 #define NPAGES 3
-static const char *const KNOB_NAME[NPAGES * 4] = {"PITCH", "RATE", "STRIKE", "DECAY", "RATIO", "INDEX",
+static const char *const KNOB_NAME[NPAGES * 4] = {"PITCH", "SPEED", "STRIKE", "DECAY", "RATIO", "INDEX",
                                                   "FOLD",  "RES",  "LENGTH", "UNCERT", "BLOOM", "LEVEL"};
 
 static void knob_text(int k, char *t)
@@ -253,11 +263,8 @@ static void knob_text(int k, char *t)
     case 0:
         note_text(layer_note(ui.layer), t);
         break;
-    case 1:                              /* "4.0" */
-        int_text(y->rate / 10, t, 0);
-        text_cat(t, ".");
-        int_text(y->rate % 10, u, 0);
-        text_cat(t, u);
+    case 1:
+        text_cat(t, SPEED_TEXT[y->speed]);
         break;
     case 2:
         int_text(y->strike, t, 0);
@@ -308,7 +315,7 @@ static void knob_turn(int k, int32_t e)
         y->pitch = (int8_t)clamp((int32_t)y->pitch + e, -24, 24);
         break;
     case 1:
-        y->rate = (uint8_t)clamp((int32_t)y->rate + e * (y->rate >= 40 ? 5 : 1), 2, 160);
+        y->speed = (uint8_t)clamp((int32_t)y->speed + e, 0, N_SPEEDS - 1);
         break;
     case 2:
         y->strike = (uint8_t)clamp((int32_t)y->strike + e * 2, 0, 100);
@@ -347,6 +354,16 @@ static void knob_turn(int k, int32_t e)
     voice_update();
     knob_text(k, t);
     app_say(KNOB_NAME[k], t);
+}
+
+static void tempo_text(char *t)          /* "4.0" */
+{
+    char u[8];
+    t[0] = 0;
+    int_text(set.tempo / 10, t, 0);
+    text_cat(t, ".");
+    int_text(set.tempo % 10, u, 0);
+    text_cat(t, u);
 }
 
 static void steer(int32_t note)          /* everything to a new root */
@@ -424,6 +441,14 @@ static void input(void)
     if ((e = plat_enc(EN_ALGO)) != 0) {
         ui.layer = (uint8_t)clamp((int32_t)ui.layer + (e > 0 ? 1 : -1), 0, GT_LAYERS - 1);
         app_say("LAYER", LAYER_NAME[ui.layer]);
+    }
+    if ((e = plat_enc(EN_PRESET)) != 0) {
+        char t[8];
+        set.tempo = (uint8_t)clamp((int32_t)set.tempo + e, 2, 120);
+        set_dirty = 1;
+        voice_update();
+        tempo_text(t);
+        app_say("TEMPO", t);
     }
     if ((e = plat_enc(EN_SELECT)) != 0) {
         char t[12];
@@ -550,6 +575,11 @@ static void draw(void)
     note_text(set.root, nm);
     text_cat(t, nm);
     cv_text(8, 98, &FONT_XS, t, C_GRAY);
+    t[0] = 0;
+    text_cat(t, "TEMPO ");
+    tempo_text(nm);
+    text_cat(t, nm);
+    cv_text(232 - text_w(&FONT_XS, t), 98, &FONT_XS, t, C_GRAY);
     draw_pattern(ui.layer, 110, 38);
     cv_blit(0, 32);
 
@@ -605,8 +635,10 @@ int app_expect(const char *what, int *got)
         *got = ui.layer;
     else if (!strcmp(what, "pitch"))
         *got = y->pitch;
-    else if (!strcmp(what, "rate"))
-        *got = y->rate;
+    else if (!strcmp(what, "speed"))
+        *got = SPEED_TICKS[y->speed];
+    else if (!strcmp(what, "tempo"))
+        *got = set.tempo;
     else if (!strcmp(what, "strike"))
         *got = y->strike;
     else if (!strcmp(what, "decay"))
