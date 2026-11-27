@@ -1,32 +1,33 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 Seth Graves; built on fm1-base by Charles Vestal */
-/* CIANI (working name), v2: a Buchla-style voice (dsp/gate.c: an FM pair, a 259 wavefolder, a 292 low pass gate)
- * struck by a short pattern that the Source of Uncertainty keeps changing. The keys steer the pattern, as one
- * steered a Buchla sequence: they move it to a new root, they do not play notes.
+/* CIANI (working name), v2: three layers, as the several sequences a Buchla cabinet ran at once. Each layer is four
+ * Buchla-style voices (dsp/gate.c: an FM pair, a 259 wavefolder, a 292 low pass gate) struck by its own pattern,
+ * which the Source of Uncertainty keeps changing. The keys steer: they move every layer to a new root together,
+ * they do not play notes.
  *
- *   PLAY        the pattern on / off (the last notes ring out)
- *   SEQ         a new pattern
- *   KEYS        move the pattern to that key          OCT - / +   move it an octave
- *   SELECT      the page, 1 to 3:
- *     1  K1 ROOT    the pattern's root note             K2 RATE     steps a second
+ *   PLAY        the layers on / off (the last notes ring out)
+ *   ALGO        the layer to edit: A, B or C
+ *   SEQ         a new pattern for that layer
+ *   KEYS        move everything to that key            OCT - / +   move it an octave
+ *   SELECT      the page, 1 to 3, for the layer being edited:
+ *     1  K1 PITCH   the layer's pitch from the root     K2 RATE     steps a second
  *        K3 STRIKE  how hard each note hits the gate    K4 DECAY    the vactrol's fall, short to long
  *     2  K1 RATIO   the modulator's pitch over the carrier's       K2 INDEX  how hard the modulator pushes
  *        K3 FOLD    the wavefolder                      K4 RES      the gate's lowpass resonance (0: combo mode)
  *     3  K1 LENGTH  steps in the pattern                K2 UNCERT   the Source of Uncertainty
- *        K3 BLOOM   how much a strike brightens its note
- *   MASTER      volume                                  SAVE        keeps it all, the pattern too
+ *        K3 BLOOM   how much a strike brightens its note             K4 LEVEL  the layer's loudness (0: off)
+ *   MASTER      volume                                  SAVE        keeps it all, the patterns too
  *
  * Part of the unity build (device/unity.c, host/plat_host.c), after the platform: gfx.c and announce.c are in scope. */
 #include "fastmath.h"
 #include "gate.h"
 
 /* --------------------------------------------------------------- settings --- */
-#define SET_MAGIC 0x43494134u            /* "CIA4" */
+#define SET_MAGIC 0x43494135u            /* "CIA5" */
 #define ROOT_LO 33                       /* A1 */
 #define ROOT_HI 81                       /* A5 */
 typedef struct {
-    uint32_t magic;
-    uint8_t root;                        /* ROOT: a MIDI note, ROOT_LO .. ROOT_HI */
+    int8_t pitch;                        /* PITCH: semitones from the root, -24 .. +24 */
     uint8_t rate;                        /* RATE: tenths of a step a second, 2 .. 160 */
     uint8_t strike;                      /* STRIKE: 0 .. 100 */
     uint8_t decay;                       /* DECAY: 0 .. 100 */
@@ -37,9 +38,16 @@ typedef struct {
     uint8_t length;                      /* LENGTH: 1 .. 16 */
     uint8_t uncert;                      /* UNCERT: 0 .. 100 */
     uint8_t bloom;                       /* BLOOM: 0 .. 100 */
-    uint8_t playing;
+    uint8_t level;                       /* LEVEL: 0 .. 100 */
     uint8_t deg[GT_STEPS];               /* the pattern, as saved */
     uint8_t on[GT_STEPS];
+} layer_set_t;
+typedef struct {
+    uint32_t magic;
+    uint8_t root;                        /* a MIDI note, ROOT_LO .. ROOT_HI: what the keys steer */
+    uint8_t playing;
+    uint8_t pad[2];
+    layer_set_t ly[GT_LAYERS];
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;
@@ -48,36 +56,40 @@ static uint8_t set_dirty;
  * (inharmonic, bell and metal). In hundredths, for the screen */
 static const uint16_t RATIOS[] = {50, 75, 100, 125, 141, 150, 175, 200, 250, 276, 300, 317, 350, 400, 500, 700};
 #define N_RATIOS ((int32_t)(sizeof RATIOS / sizeof RATIOS[0]))
-#define RATIO_ONE 2
+
+/* the three layers to start from: A in the middle, B low, slow and long, C high, sparse and bell-like. Their lengths
+ * (8, 5, 7) never line up, so together they keep shifting */
+static const layer_set_t LAYER_DEFAULT[GT_LAYERS] = {
+    {0, 40, 60, 40, 2, 30, 30, 0, 8, 30, 40, 100, {0}, {0}},
+    {-12, 15, 70, 75, 2, 20, 15, 0, 5, 20, 20, 80, {0}, {0}},
+    {12, 25, 45, 30, 9, 25, 40, 0, 7, 50, 60, 70, {0}, {0}},
+};
 
 static void settings_defaults(void)
 {
+    int l;
     set.magic = SET_MAGIC;
     set.root = 57;                       /* A3 */
-    set.rate = 40;
-    set.strike = 60;
-    set.decay = 40;
-    set.ratio = RATIO_ONE;
-    set.index = 30;
-    set.fold = 30;
-    set.res = 0;
-    set.length = 8;
-    set.uncert = 30;
-    set.bloom = 40;
     set.playing = 1;
+    for (l = 0; l < GT_LAYERS; l++)
+        set.ly[l] = LAYER_DEFAULT[l];
 }
 
 static int settings_ok(void)
 {
-    int i;
-    if (set.magic != SET_MAGIC || set.root < ROOT_LO || set.root > ROOT_HI || set.rate < 2 || set.rate > 160 ||
-        set.strike > 100 || set.decay > 100 || set.ratio >= N_RATIOS || set.index > 100 || set.fold > 100 ||
-        set.res > 100 || set.length < 1 || set.length > GT_STEPS || set.uncert > 100 || set.bloom > 100 ||
-        set.playing > 1)
+    int i, l;
+    if (set.magic != SET_MAGIC || set.root < ROOT_LO || set.root > ROOT_HI || set.playing > 1)
         return 0;
-    for (i = 0; i < GT_STEPS; i++)
-        if (set.deg[i] >= GT_DEGREES || set.on[i] > 1)
+    for (l = 0; l < GT_LAYERS; l++) {
+        const layer_set_t *y = &set.ly[l];
+        if (y->pitch < -24 || y->pitch > 24 || y->rate < 2 || y->rate > 160 || y->strike > 100 || y->decay > 100 ||
+            y->ratio >= N_RATIOS || y->index > 100 || y->fold > 100 || y->res > 100 || y->length < 1 ||
+            y->length > GT_STEPS || y->uncert > 100 || y->bloom > 100 || y->level > 100)
             return 0;
+        for (i = 0; i < GT_STEPS; i++)
+            if (y->deg[i] >= GT_DEGREES || y->on[i] > 1)
+                return 0;
+    }
     return 1;
 }
 
@@ -85,20 +97,28 @@ static int settings_ok(void)
 static gt_state_t st;
 static uint8_t st_dirty;
 
+static int32_t layer_note(int l) { return (int32_t)set.root + set.ly[l].pitch; }
+
 static void voice_update(void)
 {
-    float x = (float)set.index * 0.01f;
-    st.root_hz = 440.0f * fm_exp2f(((float)set.root - 69.0f) * (1.0f / 12.0f));
-    st.rate = (float)set.rate * 0.1f;
-    st.strike = (float)set.strike * 0.01f;
-    st.decay = (float)set.decay * 0.01f;
-    st.ratio = (float)RATIOS[set.ratio] * 0.01f;
-    st.index = 10.0f * x * x;            /* fine at the gentle end, where most of the sweetness is */
-    st.fold = (float)set.fold * 0.01f;
-    st.res = (float)set.res * 0.01f;
-    st.length = set.length;
-    st.uncert = (float)set.uncert * 0.01f;
-    st.bloom = (float)set.bloom * 0.01f;
+    int l;
+    for (l = 0; l < GT_LAYERS; l++) {
+        const layer_set_t *y = &set.ly[l];
+        gt_layer_t *c = &st.layer[l];
+        float x = (float)y->index * 0.01f;
+        c->root_hz = 440.0f * fm_exp2f(((float)layer_note(l) - 69.0f) * (1.0f / 12.0f));
+        c->rate = (float)y->rate * 0.1f;
+        c->strike = (float)y->strike * 0.01f;
+        c->decay = (float)y->decay * 0.01f;
+        c->ratio = (float)RATIOS[y->ratio] * 0.01f;
+        c->index = 10.0f * x * x;        /* fine at the gentle end, where most of the sweetness is */
+        c->fold = (float)y->fold * 0.01f;
+        c->res = (float)y->res * 0.01f;
+        c->length = y->length;
+        c->uncert = (float)y->uncert * 0.01f;
+        c->bloom = (float)y->bloom * 0.01f;
+        c->level = (float)y->level * 0.01f;
+    }
     st.playing = set.playing;
     st_dirty = 1;
 }
@@ -111,19 +131,23 @@ static void voice_push(void)
 
 void app_init(void)
 {
+    int l;
     gt_init();
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) == (int)sizeof set && settings_ok()) {
-        gt_pattern_set(set.deg, set.on);
+        for (l = 0; l < GT_LAYERS; l++)
+            gt_pattern_set(l, set.ly[l].deg, set.ly[l].on);
     } else {
         settings_defaults();
-        st.seed = plat_ms() ^ 0x2545F491u;   /* the first pattern: a new one on a first power-on */
-        st.reseed = 1;
+        for (l = 0; l < GT_LAYERS; l++) {   /* new patterns on a first power-on */
+            st.layer[l].seed = plat_ms() ^ (0x2545F491u * (uint32_t)(l + 1));
+            st.layer[l].reseed = 1;
+        }
     }
     voice_update();
     voice_push();
 }
 
-/* MIDI in steers too: a note-on moves the pattern to that note, as a key does */
+/* MIDI in steers too: a note-on moves everything to that note, as a key does */
 static volatile uint8_t midi_root, midi_root_new;
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
@@ -173,11 +197,15 @@ static const char *const NOTE[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", 
 static void note_text(int32_t m, char *b)   /* "A3", "C#4" */
 {
     char o[8];
+    if (m < 0)
+        m = 0;
     b[0] = 0;
     text_cat(b, NOTE[m % 12]);
     int_text(m / 12 - 1, o, 0);
     text_cat(b, o);
 }
+
+static const char *const LAYER_NAME[GT_LAYERS] = {"A", "B", "C"};
 
 /* --------------------------------------------------------------------- UI --- */
 static struct {
@@ -186,6 +214,7 @@ static struct {
     uint32_t btn, keys;
     uint8_t redraw;
     uint8_t page;
+    uint8_t layer;                       /* the one being edited */
 } ui;
 
 void app_say(const char *a, const char *b)
@@ -212,54 +241,58 @@ void app_say(const char *a, const char *b)
 }
 
 #define NPAGES 3
-static const char *const KNOB_NAME[NPAGES * 4] = {"ROOT", "RATE",  "STRIKE", "DECAY", "RATIO", "INDEX",
-                                                  "FOLD", "RES",   "LENGTH", "UNCERT", "BLOOM", ""};
+static const char *const KNOB_NAME[NPAGES * 4] = {"PITCH", "RATE", "STRIKE", "DECAY", "RATIO", "INDEX",
+                                                  "FOLD",  "RES",  "LENGTH", "UNCERT", "BLOOM", "LEVEL"};
 
 static void knob_text(int k, char *t)
 {
+    const layer_set_t *y = &set.ly[ui.layer];
     char u[8];
     t[0] = 0;
     switch (k) {
     case 0:
-        note_text(set.root, t);
+        note_text(layer_note(ui.layer), t);
         break;
     case 1:                              /* "4.0" */
-        int_text(set.rate / 10, t, 0);
+        int_text(y->rate / 10, t, 0);
         text_cat(t, ".");
-        int_text(set.rate % 10, u, 0);
+        int_text(y->rate % 10, u, 0);
         text_cat(t, u);
         break;
     case 2:
-        int_text(set.strike, t, 0);
+        int_text(y->strike, t, 0);
         break;
     case 3:
-        int_text(set.decay, t, 0);
+        int_text(y->decay, t, 0);
         break;
     case 4:                              /* "2.76" */
-        int_text(RATIOS[set.ratio] / 100, t, 0);
+        int_text(RATIOS[y->ratio] / 100, t, 0);
         text_cat(t, ".");
-        int_text(RATIOS[set.ratio] % 100 / 10, u, 0);
+        int_text(RATIOS[y->ratio] % 100 / 10, u, 0);
         text_cat(t, u);
-        int_text(RATIOS[set.ratio] % 10, u, 0);
+        int_text(RATIOS[y->ratio] % 10, u, 0);
         text_cat(t, u);
         break;
     case 5:
-        int_text(set.index, t, 0);
+        int_text(y->index, t, 0);
         break;
     case 6:
-        int_text(set.fold, t, 0);
+        int_text(y->fold, t, 0);
         break;
     case 7:
-        int_text(set.res, t, 0);
+        int_text(y->res, t, 0);
         break;
     case 8:
-        int_text(set.length, t, 0);
+        int_text(y->length, t, 0);
         break;
     case 9:
-        int_text(set.uncert, t, 0);
+        int_text(y->uncert, t, 0);
         break;
     case 10:
-        int_text(set.bloom, t, 0);
+        int_text(y->bloom, t, 0);
+        break;
+    case 11:
+        int_text(y->level, t, 0);
         break;
     default:
         break;
@@ -268,40 +301,44 @@ static void knob_text(int k, char *t)
 
 static void knob_turn(int k, int32_t e)
 {
+    layer_set_t *y = &set.ly[ui.layer];
     char t[16];
     switch (k) {
     case 0:
-        set.root = (uint8_t)clamp((int32_t)set.root + e, ROOT_LO, ROOT_HI);
+        y->pitch = (int8_t)clamp((int32_t)y->pitch + e, -24, 24);
         break;
     case 1:
-        set.rate = (uint8_t)clamp((int32_t)set.rate + e * (set.rate >= 40 ? 5 : 1), 2, 160);
+        y->rate = (uint8_t)clamp((int32_t)y->rate + e * (y->rate >= 40 ? 5 : 1), 2, 160);
         break;
     case 2:
-        set.strike = (uint8_t)clamp((int32_t)set.strike + e * 2, 0, 100);
+        y->strike = (uint8_t)clamp((int32_t)y->strike + e * 2, 0, 100);
         break;
     case 3:
-        set.decay = (uint8_t)clamp((int32_t)set.decay + e * 2, 0, 100);
+        y->decay = (uint8_t)clamp((int32_t)y->decay + e * 2, 0, 100);
         break;
     case 4:
-        set.ratio = (uint8_t)clamp((int32_t)set.ratio + e, 0, N_RATIOS - 1);
+        y->ratio = (uint8_t)clamp((int32_t)y->ratio + e, 0, N_RATIOS - 1);
         break;
     case 5:
-        set.index = (uint8_t)clamp((int32_t)set.index + e * 2, 0, 100);
+        y->index = (uint8_t)clamp((int32_t)y->index + e * 2, 0, 100);
         break;
     case 6:
-        set.fold = (uint8_t)clamp((int32_t)set.fold + e * 2, 0, 100);
+        y->fold = (uint8_t)clamp((int32_t)y->fold + e * 2, 0, 100);
         break;
     case 7:
-        set.res = (uint8_t)clamp((int32_t)set.res + e * 2, 0, 100);
+        y->res = (uint8_t)clamp((int32_t)y->res + e * 2, 0, 100);
         break;
     case 8:
-        set.length = (uint8_t)clamp((int32_t)set.length + e, 1, GT_STEPS);
+        y->length = (uint8_t)clamp((int32_t)y->length + e, 1, GT_STEPS);
         break;
     case 9:
-        set.uncert = (uint8_t)clamp((int32_t)set.uncert + e * 2, 0, 100);
+        y->uncert = (uint8_t)clamp((int32_t)y->uncert + e * 2, 0, 100);
         break;
     case 10:
-        set.bloom = (uint8_t)clamp((int32_t)set.bloom + e * 2, 0, 100);
+        y->bloom = (uint8_t)clamp((int32_t)y->bloom + e * 2, 0, 100);
+        break;
+    case 11:
+        y->level = (uint8_t)clamp((int32_t)y->level + e * 2, 0, 100);
         break;
     default:
         return;
@@ -312,7 +349,7 @@ static void knob_turn(int k, int32_t e)
     app_say(KNOB_NAME[k], t);
 }
 
-static void steer(int32_t note)          /* the pattern to a new root */
+static void steer(int32_t note)          /* everything to a new root */
 {
     char t[8];
     note = clamp(note, ROOT_LO, ROOT_HI);
@@ -351,21 +388,23 @@ static void input(void)
             voice_update();
             app_say(set.playing ? "PLAY" : "STOP", "");
         } else if (k == B_SEQ) {
-            st.reseed++;
-            st.seed = plat_ms() * 2654435761u ^ gt_strikes;
+            gt_layer_t *c = &st.layer[ui.layer];
+            c->reseed++;
+            c->seed = plat_ms() * 2654435761u ^ gt_strikes;
             set_dirty = 1;
             st_dirty = 1;
-            app_say("NEW PATTERN", "");
+            app_say("NEW PATTERN", LAYER_NAME[ui.layer]);
         } else if (k == B_OCTDN) {
             steer((int32_t)set.root - 12);
         } else if (k == B_OCTUP) {
             steer((int32_t)set.root + 12);
         } else if (k == B_SAVE) {
-            int i;
-            for (i = 0; i < GT_STEPS; i++) {
-                set.deg[i] = gt_deg[i];
-                set.on[i] = gt_on[i];
-            }
+            int i, l;
+            for (l = 0; l < GT_LAYERS; l++)
+                for (i = 0; i < GT_STEPS; i++) {
+                    set.ly[l].deg[i] = gt_deg[l][i];
+                    set.ly[l].on[i] = gt_on[l][i];
+                }
             if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
                 set_dirty = 0;
                 app_say("SAVED", "");
@@ -381,6 +420,10 @@ static void input(void)
     if (midi_root_new) {
         midi_root_new = 0;
         steer(midi_root);
+    }
+    if ((e = plat_enc(EN_ALGO)) != 0) {
+        ui.layer = (uint8_t)clamp((int32_t)ui.layer + (e > 0 ? 1 : -1), 0, GT_LAYERS - 1);
+        app_say("LAYER", LAYER_NAME[ui.layer]);
     }
     if ((e = plat_enc(EN_SELECT)) != 0) {
         char t[12];
@@ -409,7 +452,7 @@ static void input(void)
 void app_input_only(void) { input(); }
 
 /* ------------------------------------------------------------- the look --- */
-/* warm on black: the vactrol's lamp. The platform's five steps (gfx.c), the hue in the two brightest */
+/* warm on black: the vactrols' lamps. The platform's five steps (gfx.c), the hue in the two brightest */
 static const uint16_t CPAL[5] = {RGB(52, 40, 30), RGB(110, 90, 70), RGB(196, 178, 156), RGB(255, 170, 80),
                                  RGB(255, 120, 40)};
 static void palette_ciani(void)
@@ -419,21 +462,21 @@ static void palette_ciani(void)
         pal[k] = CPAL[k];
 }
 
-/* the lamp: a disc whose light is the brightest voice's vactrol, a soft halo around it */
-static void draw_lamp(int32_t cx, int32_t cy, float v)
+/* a lamp: a disc whose light is a layer's brightest vactrol, a soft halo around it; a quiet layer's dimmer */
+static void draw_lamp(int32_t cx, int32_t cy, float v, float level)
 {
     int32_t x, y;
-    const int32_t R = 44, r = 17;
-    float k = fm_sqrtf(fm_clampf(v, 0.0f, 1.0f));   /* the eye: a dim lamp still shows */
+    const int32_t R = 32, r = 12;
+    float k = fm_sqrtf(fm_clampf(v * (0.3f + 0.7f * level), 0.0f, 1.0f));   /* the eye: a dim lamp still shows */
     for (y = -R; y <= R; y++) {
         for (x = -R; x <= R; x++) {
             float d2 = (float)(x * x + y * y), f;
             if (d2 > (float)(R * R))
                 continue;
             if (d2 <= (float)(r * r))
-                f = 0.12f + 0.88f * k;   /* the lamp itself, never quite black: you can see it is there */
+                f = (level > 0.0f ? 0.12f : 0.05f) + 0.88f * k;   /* never quite black: you can see it is there */
             else
-                f = k * 0.55f / (1.0f + (d2 - (float)(r * r)) * (1.0f / 220.0f));
+                f = k * 0.55f / (1.0f + (d2 - (float)(r * r)) * (1.0f / 120.0f));
             if (f > 0.02f)
                 cv_pset(cx + x, cy + y, RGB((uint32_t)fm_minf(255.0f * f, 255.0f), (uint32_t)fm_minf(150.0f * f, 255.0f),
                                             (uint32_t)fm_minf(60.0f * f, 255.0f)));
@@ -441,24 +484,24 @@ static void draw_lamp(int32_t cx, int32_t cy, float v)
     }
 }
 
-/* the pattern: a column a step, its note as height; a rest a dot; the step struck last lit */
-static void draw_pattern(int32_t y0, int32_t h)
+/* a layer's pattern: a column a step, its note as height; a rest a dot; the step struck last lit */
+static void draw_pattern(int l, int32_t y0, int32_t h)
 {
     int32_t i;
     const int32_t w = 14, x0 = (240 - GT_STEPS * w) / 2;
     for (i = 0; i < GT_STEPS; i++) {
         int32_t x = x0 + i * w;
         uint16_t c;
-        if (i >= set.length) {
+        if (i >= set.ly[l].length) {
             cv_rect(x + 5, y0 + h - 2, 3, 2, C_LINE);
             continue;
         }
-        c = i == gt_pos ? (gt_skipped ? C_DIM : C_HI) : C_GRAY;
-        if (gt_on[i]) {
-            int32_t bh = 4 + (int32_t)gt_deg[i] * (h - 4) / (GT_DEGREES - 1);
+        c = i == gt_pos[l] ? (gt_skipped[l] ? C_DIM : C_HI) : C_GRAY;
+        if (gt_on[l][i]) {
+            int32_t bh = 4 + (int32_t)gt_deg[l][i] * (h - 4) / (GT_DEGREES - 1);
             cv_rect(x + 3, y0 + h - bh, 8, bh, c);
         } else {
-            cv_rect(x + 5, y0 + h - 4, 4, 4, i == gt_pos ? C_DIM : C_LINE);
+            cv_rect(x + 5, y0 + h - 4, 4, 4, i == gt_pos[l] ? C_DIM : C_LINE);
         }
     }
 }
@@ -472,7 +515,7 @@ void app_splash(void)
 static void draw(void)
 {
     char t[32], nm[12];
-    int32_t i;
+    int32_t i, l;
     uint32_t now = plat_ms();
 
     /* header */
@@ -493,18 +536,21 @@ static void draw(void)
     }
     cv_blit(0, 0);
 
-    /* the lamp, the root beside it, the pattern under both */
+    /* the three lamps, the layer being edited marked; the root; that layer's pattern */
     cv_begin(240, 152, C_BLACK);
-    draw_lamp(70, 52, gt_vactrol);
-    note_text(set.root, t);
-    cv_text(140, 22, &FONT_L, t, C_HI);
-    cv_text(140, 60, &FONT_XS, "ROOT", C_GRAY);
+    for (l = 0; l < GT_LAYERS; l++) {
+        int32_t cx = 40 + l * 80;
+        draw_lamp(cx, 34, gt_vactrol[l], (float)set.ly[l].level * 0.01f);
+        cv_text(cx - text_w(&FONT_B, LAYER_NAME[l]) / 2, 70, &FONT_B, LAYER_NAME[l], l == ui.layer ? C_HI : C_DIM);
+        if (l == ui.layer)
+            cv_rect(cx - 10, 92, 20, 2, C_HI);
+    }
     t[0] = 0;
-    text_cat(t, "UNCERT ");
-    int_text(set.uncert, nm, 0);
+    text_cat(t, "ROOT ");
+    note_text(set.root, nm);
     text_cat(t, nm);
-    cv_text(140, 76, &FONT_XS, t, set.uncert ? C_DIM : C_LINE);
-    draw_pattern(108, 40);
+    cv_text(8, 98, &FONT_XS, t, C_GRAY);
+    draw_pattern(ui.layer, 110, 38);
     cv_blit(0, 32);
 
     /* the knobs */
@@ -512,8 +558,6 @@ static void draw(void)
     cv_rect(0, 0, 240, 1, C_LINE);
     for (i = 0; i < 4; i++) {
         int32_t x = 4 + i * 55, k = ui.page * 4 + i;
-        if (!KNOB_NAME[k][0])
-            continue;
         knob_text(k, t);
         cv_text(x, 8, &FONT_XS, KNOB_NAME[k], C_GRAY);
         cv_text(x, 24, &FONT_B, t, C_HI);
@@ -540,7 +584,7 @@ void app_frame(void)
         ui.msg_until = 0;
         ui.redraw = 1;
     }
-    if (now - last_draw >= 40u)          /* the lamp and the pattern follow the sound */
+    if (now - last_draw >= 40u)          /* the lamps and the pattern follow the sound */
         ui.redraw = 1;
     if (ui.redraw) {
         ui.redraw = 0;
@@ -552,40 +596,43 @@ void app_frame(void)
 #ifdef PLAT_HOST
 int app_expect(const char *what, int *got)
 {
+    const layer_set_t *y = &set.ly[ui.layer];
     if (!strcmp(what, "playing"))
         *got = set.playing;
     else if (!strcmp(what, "root"))
         *got = set.root;
+    else if (!strcmp(what, "layer"))
+        *got = ui.layer;
+    else if (!strcmp(what, "pitch"))
+        *got = y->pitch;
     else if (!strcmp(what, "rate"))
-        *got = set.rate;
+        *got = y->rate;
     else if (!strcmp(what, "strike"))
-        *got = set.strike;
+        *got = y->strike;
     else if (!strcmp(what, "decay"))
-        *got = set.decay;
+        *got = y->decay;
     else if (!strcmp(what, "ratio"))
-        *got = RATIOS[set.ratio];
+        *got = RATIOS[y->ratio];
     else if (!strcmp(what, "index"))
-        *got = set.index;
+        *got = y->index;
     else if (!strcmp(what, "fold"))
-        *got = set.fold;
+        *got = y->fold;
     else if (!strcmp(what, "res"))
-        *got = set.res;
+        *got = y->res;
     else if (!strcmp(what, "length"))
-        *got = set.length;
+        *got = y->length;
     else if (!strcmp(what, "uncert"))
-        *got = set.uncert;
+        *got = y->uncert;
     else if (!strcmp(what, "bloom"))
-        *got = set.bloom;
+        *got = y->bloom;
+    else if (!strcmp(what, "level"))
+        *got = y->level;
     else if (!strcmp(what, "dirty"))
         *got = set_dirty;
     else if (!strcmp(what, "strikes"))
         *got = (int)gt_strikes;
     else if (!strcmp(what, "mutations"))
         *got = (int)gt_mutations;
-    else if (!strcmp(what, "deg0"))
-        *got = gt_deg[0];
-    else if (!strcmp(what, "vactrol"))   /* thousandths */
-        *got = (int)(gt_vactrol * 1000.0f + 0.5f);
     else
         return 0;
     return 1;

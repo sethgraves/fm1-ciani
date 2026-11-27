@@ -1,60 +1,65 @@
-# CIANI v2 in the host simulator: python3 base/tools/build.py app --host, then
+# CIANI v2 (three layers) in the host simulator: python3 base/tools/build.py app --host, then
 #   app/build/host/ciani_host app/tests/basic.txt OUTDIR
 wait 600
 expect playing 1
+expect layer 0
 expect length 8
-expect uncert 30
-wav v2-default.wav
-wait 12000
+wav layers-default.wav
+wait 20000
 wavstop
-shot v2-playing.png
-expect strikes >20
-# no uncertainty: the pattern repeats as it is
+shot layers.png
+expect strikes >60
+# each layer alone, from its defaults: A, then B, then C
 turn SELECT 2
-expect length 8
-turn K2 -15
-expect uncert 0
-wav v2-fixed.wav
+turn K4 -50
+expect level 0
+turn ALGO 1
+expect layer 1
+expect length 5
+turn K4 -50
+expect level 0
+wait 1500
+turn ALGO 1
+expect layer 2
+expect length 7
+wav layer-c-alone.wav
 wait 10000
 wavstop
-# steer: the keys move the pattern (F3 is key 0; key 7 is C4)
+shot layer-c.png
+turn K4 -50
+turn ALGO -1
+turn K4 50
+expect level 100
+wait 1500
+wav layer-b-alone.wav
+wait 10000
+wavstop
+turn K4 -50
+turn ALGO -1
+turn K4 50
+wait 1500
+wav layer-a-alone.wav
+wait 10000
+wavstop
+# all three back, steered from the keys
+turn ALGO 1
+turn K4 40
+turn ALGO 1
+turn K4 28
+expect level 56
 key 7 down
 key 7 up
 expect root 60
-wait 3000
-key 2 down
-key 2 up
-expect root 55
-wait 3000
-# a lot of uncertainty, a longer pattern, more bloom
-turn K1 8
-expect length 16
-turn K2 40
-expect uncert 80
-turn K3 25
-expect bloom 90
-wav v2-uncertain.wav
-wait 16000
+wav layers-steered.wav
+wait 6000
+key 0 down
+key 0 up
+expect root 53
+wait 6000
 wavstop
-expect mutations >2
-shot v2-page3.png
-# a new pattern
+# a new pattern for C
 tap SEQ
-wait 200
-# faster, bells, folded: the bubbles
-turn SELECT -1
-turn K1 7
-expect ratio 276
-turn K3 10
-expect fold 50
-turn SELECT -1
-turn K2 8
-expect rate 80
-turn K4 -10
-expect decay 20
-wav v2-bubbles.wav
-wait 12000
-wavstop
+wait 1000
 # STOP: the last notes ring out
 tap PLAY
 wait 3000

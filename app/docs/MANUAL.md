@@ -1,19 +1,22 @@
 # CIANI manual (working name, v2)
 
-Four Buchla-style voices struck by a short pattern. Each voice is an FM pair (two sine waves, one bending the
+Three layers, as the several sequences a Buchla cabinet ran at once. Each layer is four Buchla-style voices struck by
+its own short pattern; the layers start with different sounds, speeds and lengths, so they drift against each other.
+Each voice is an FM pair (two sine waves, one bending the
 other's pitch), then a model of the Buchla 259's wavefolder, then a model of the Buchla 292 low pass gate. Each
 strike lights the gate's vactrol; it opens loudness and brightness together, then lets them fall back with a soft,
-uneven decay. The lamp on the screen is the vactrol's light; the bars under it are the pattern.
+uneven decay. The lamps on the screen are each layer's vactrol light; the bars under them are the edited layer's pattern.
 
-The keys steer the pattern rather than play it: press one and the whole pattern moves to that key.
+The keys steer rather than play: press one and every layer moves to that key together.
 
-- **PLAY**: the pattern on or off. The last notes ring out.
-- **SEQ**: a new pattern.
-- **KEYS**, **OCT -** and **OCT +**: move the pattern to that key, or an octave down or up.
+- **PLAY**: the layers on or off. The last notes ring out.
+- **ALGO**: the layer to edit, A, B or C. The pages below are that layer's.
+- **SEQ**: a new pattern for that layer.
+- **KEYS**, **OCT -** and **OCT +**: move everything to that key, or an octave down or up.
 - **SELECT**: the page, 1 to 3.
 
 Page 1
-- **ROOT**: the pattern's root note.
+- **PITCH**: the layer's pitch from the root, two octaves either way.
 - **RATE**: steps a second, 0.2 to 16.
 - **STRIKE**: how hard each note hits. Harder is louder and lights the vactrol longer.
 - **DECAY**: how slowly the vactrol goes dark. Low is short and dry; high is long and bouncy.
@@ -30,5 +33,6 @@ Page 3
 - **UNCERT**: the Source of Uncertainty. 0 repeats the pattern exactly; higher, notes move, steps drop out and come
   back, and each note's fold, decay and strike wander.
 - **BLOOM**: how much a strike brightens its note. Each note starts bright and settles as it fades.
+- **LEVEL**: the layer's loudness. 0 turns it off.
 
-**SAVE** keeps the settings and the pattern for the next power-on.
+**SAVE** keeps the settings and all three patterns for the next power-on.
