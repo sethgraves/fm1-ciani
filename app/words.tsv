@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MPL-2.0
+# CIANI's words for a screen reader (fm1-reader): the text on the screen <TAB> what to say.
+# url: https://sethgraves.github.io/fm1-ciani/words/
+CIANI	chani
+PITCH	pitch
+RATE	rate
+STRIKE	strike
+DECAY	decay
+RES	resonance
+PLAYING	playing
+STOPPED	stopped
+CPU	C P U
+LOW PASS GATE	low pass gate
+COMBO MODE	combo mode
+LOWPASS MODE	lowpass mode
+PAGE 1	page one
+PAGE 2	page two

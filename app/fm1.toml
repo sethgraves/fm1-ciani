@@ -1,0 +1,21 @@
+# CIANI's (working name) build settings (fm1-base tools/build.py)
+name = "CIANI"                 # APP_NAME is in app.h; this names the build's files
+id_prefix = "FM-1_57"          # package identity: dev FM-1_5700, releases FM-1_57XXYYZZ
+usb_manufacturer = "CIANI"
+usb_product = "CIANI FM-1"
+ble = false                    # no radio
+include = ["dsp"]
+o2 = ["dsp/gate.c"]           # the engine, at -O2
+words = "words.tsv"
+# the site
+tagline = "A Buchla-style voice for the FM-1, after Suzanne Ciani's 1970s Buchla concerts. Work in progress."
+repo = "https://github.com/sethgraves/fm1-ciani"
+licence = "MPL-2.0"
+credits = "Built on fm1-base by Charles Vestal and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments)."
+# firmware.json
+author = "Seth Graves"
+description = "Work in progress: a Buchla-style generative voice after Suzanne Ciani's 1970s Buchla concerts. Step 1: one sine through a model of the Buchla low pass gate (Parker and D'Angelo, DAFx 2013), struck on a pulse."
+tags = ["synth", "ambient", "generative", "experimental"]
+install = "https://thefirmwarehub.com/"
+site = "https://sethgraves.github.io/fm1-ciani/"
+screenshot = "app/docs/img/screen-playing.png"

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "ciani",
+  "name": "CIANI",
+  "author": "Seth Graves",
+  "license": "MPL-2.0",
+  "tagline": "A Buchla-style voice for the FM-1, after Suzanne Ciani's 1970s Buchla concerts. Work in progress.",
+  "description": "Work in progress: a Buchla-style generative voice after Suzanne Ciani's 1970s Buchla concerts. Step 1: one sine through a model of the Buchla low pass gate (Parker and D'Angelo, DAFx 2013), struck on a pulse.",
+  "tags": ["synth", "ambient", "generative", "experimental"],
+  "install": "https://thefirmwarehub.com/",
+  "site": "https://sethgraves.github.io/fm1-ciani/",
+  "source": "https://github.com/sethgraves/fm1-ciani",
+  "screenshot": "app/docs/img/screen-playing.png",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["usb-audio-in", "usb-audio-out", "screen-reader"]
+  },
+  "credits": "Built on fm1-base by Charles Vestal and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments)."
+}

@@ -1,0 +1,36 @@
+# CIANI in the host simulator: python3 base/tools/build.py app --host, then
+#   app/build/host/ciani_host app/tests/basic.txt OUTDIR
+wait 600
+expect playing 1
+wav pluck-default.wav
+wait 6000
+wavstop
+shot playing.png
+expect strikes >10
+# short and dry
+turn K4 -25
+wait 800
+wav pluck-short.wav
+wait 5000
+wavstop
+expect decay 0
+# long and bouncy, struck hard
+turn K4 50
+turn K3 20
+wait 800
+wav pluck-long.wav
+wait 6000
+wavstop
+expect decay 100
+# faster, quieter strikes, back to the middle decay
+turn K4 -25
+turn K3 -30
+turn K2 20
+wait 800
+wav pluck-fast-soft.wav
+wait 5000
+wavstop
+# STOP: the last strike rings out
+tap PLAY
+wait 3000
+expect playing 0
