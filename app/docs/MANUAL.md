@@ -15,6 +15,8 @@ The keys steer rather than play: press one and every layer moves to that key tog
 - **PRESET**: the tempo, shared by every layer (beats a second).
 - **SEQ**: a new pattern for that layer.
 - **KEYS**, **OCT -** and **OCT +**: move everything to that key, or an octave down or up.
+- **Two keys**: hold a key with the one three above it and everything moves there and turns minor; with the one four
+  above it, major. It starts in minor.
 - **SELECT**: the page, 1 to 3.
 
 Page 1

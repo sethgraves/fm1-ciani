@@ -6,6 +6,7 @@ expect layer 0
 expect length 8
 expect speed 12
 expect tempo 40
+expect minor 1
 wav layers-default.wav
 wait 20000
 wavstop
@@ -59,6 +60,25 @@ key 0 down
 key 0 up
 expect root 53
 wait 6000
+wavstop
+# two keys: C4 with E4 (four above) is C major; then A3 with C4 (three above) is A minor
+key 7 down
+key 11 down
+key 7 up
+key 11 up
+expect root 60
+expect minor 0
+wav steer-major.wav
+wait 8000
+wavstop
+key 4 down
+key 7 down
+key 4 up
+key 7 up
+expect root 57
+expect minor 1
+wav steer-minor.wav
+wait 8000
 wavstop
 # a new pattern for C
 tap SEQ

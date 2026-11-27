@@ -9,6 +9,7 @@
  *   ALGO        the layer to edit: A, B or C         PRESET      the tempo, shared by every layer
  *   SEQ         a new pattern for that layer
  *   KEYS        move everything to that key            OCT - / +   move it an octave
+ *               a key with the one three above it: there, and minor; with the one four above: there, and major
  *   SELECT      the page, 1 to 3, for the layer being edited:
  *     1  K1 PITCH   the layer's pitch from the root     K2 SPEED    its steps against the tempo: 1/4 .. 4
  *        K3 STRIKE  how hard each note hits the gate    K4 DECAY    the vactrol's fall, short to long
@@ -23,7 +24,7 @@
 #include "gate.h"
 
 /* --------------------------------------------------------------- settings --- */
-#define SET_MAGIC 0x43494136u            /* "CIA6" */
+#define SET_MAGIC 0x43494137u            /* "CIA7" */
 #define ROOT_LO 33                       /* A1 */
 #define ROOT_HI 81                       /* A5 */
 typedef struct {
@@ -47,7 +48,7 @@ typedef struct {
     uint8_t root;                        /* a MIDI note, ROOT_LO .. ROOT_HI: what the keys steer */
     uint8_t playing;
     uint8_t tempo;                       /* TEMPO: tenths of a beat a second, 2 .. 120 */
-    uint8_t pad;
+    uint8_t minor;                       /* 1 minor, 0 major: set from the keys */
     layer_set_t ly[GT_LAYERS];
 } settings_t;
 static settings_t set;
@@ -79,6 +80,7 @@ static void settings_defaults(void)
     set.root = 57;                       /* A3 */
     set.playing = 1;
     set.tempo = 40;
+    set.minor = 1;
     for (l = 0; l < GT_LAYERS; l++)
         set.ly[l] = LAYER_DEFAULT[l];
 }
@@ -87,7 +89,7 @@ static int settings_ok(void)
 {
     int i, l;
     if (set.magic != SET_MAGIC || set.root < ROOT_LO || set.root > ROOT_HI || set.playing > 1 || set.tempo < 2 ||
-        set.tempo > 120)
+        set.tempo > 120 || set.minor > 1)
         return 0;
     for (l = 0; l < GT_LAYERS; l++) {
         const layer_set_t *y = &set.ly[l];
@@ -129,6 +131,7 @@ static void voice_update(void)
         c->level = (float)y->level * 0.01f;
     }
     st.tempo = (float)set.tempo * 0.1f;
+    st.minor = set.minor;
     st.playing = set.playing;
     st_dirty = 1;
 }
@@ -366,17 +369,40 @@ static void tempo_text(char *t)          /* "4.0" */
     text_cat(t, u);
 }
 
-static void steer(int32_t note)          /* everything to a new root */
+/* everything to a new root; mood: 1 minor, 0 major, -1 as it is */
+static void steer(int32_t note, int mood)
 {
-    char t[8];
+    char t[16];
     note = clamp(note, ROOT_LO, ROOT_HI);
-    if (note == set.root)
+    if (note == set.root && (mood < 0 || mood == set.minor))
         return;
     set.root = (uint8_t)note;
+    if (mood >= 0)
+        set.minor = (uint8_t)mood;
     set_dirty = 1;
     voice_update();
     note_text(set.root, t);
+    text_cat(t, set.minor ? " MINOR" : " MAJOR");
     app_say("ROOT", t);
+}
+
+/* the keys held: the lowest is where to go; one three above it as well says minor, four above says major */
+static void steer_keys(uint32_t keys)
+{
+    int32_t lo = -1, k;
+    int mood = -1;
+    for (k = 0; k < NKEYS; k++)
+        if (keys & (1u << k)) {
+            lo = k;
+            break;
+        }
+    if (lo < 0)
+        return;
+    if (lo + 3 < NKEYS && (keys & (1u << (lo + 3))))
+        mood = 1;
+    else if (lo + 4 < NKEYS && (keys & (1u << (lo + 4))))
+        mood = 0;
+    steer(53 + lo, mood);                /* F3 is key 0 */
 }
 
 static void speak(void)
@@ -412,9 +438,9 @@ static void input(void)
             st_dirty = 1;
             app_say("NEW PATTERN", LAYER_NAME[ui.layer]);
         } else if (k == B_OCTDN) {
-            steer((int32_t)set.root - 12);
+            steer((int32_t)set.root - 12, -1);
         } else if (k == B_OCTUP) {
-            steer((int32_t)set.root + 12);
+            steer((int32_t)set.root + 12, -1);
         } else if (k == B_SAVE) {
             int i, l;
             for (l = 0; l < GT_LAYERS; l++)
@@ -430,13 +456,12 @@ static void input(void)
             }
         }
     }
-    for (k = 0; k < NKEYS; k++)          /* a key pressed steers: F3 is key 0 */
-        if ((keys & (1u << k)) && !(ui.keys & (1u << k)))
-            steer(53 + (int32_t)k);
+    if (keys & ~ui.keys)                 /* a key pressed: steer by all the keys held now */
+        steer_keys(keys);
     ui.keys = keys;
     if (midi_root_new) {
         midi_root_new = 0;
-        steer(midi_root);
+        steer(midi_root, -1);
     }
     if ((e = plat_enc(EN_ALGO)) != 0) {
         ui.layer = (uint8_t)clamp((int32_t)ui.layer + (e > 0 ? 1 : -1), 0, GT_LAYERS - 1);
@@ -574,6 +599,7 @@ static void draw(void)
     text_cat(t, "ROOT ");
     note_text(set.root, nm);
     text_cat(t, nm);
+    text_cat(t, set.minor ? " MINOR" : " MAJOR");
     cv_text(8, 98, &FONT_XS, t, C_GRAY);
     t[0] = 0;
     text_cat(t, "TEMPO ");
@@ -637,6 +663,8 @@ int app_expect(const char *what, int *got)
         *got = y->pitch;
     else if (!strcmp(what, "speed"))
         *got = SPEED_TICKS[y->speed];
+    else if (!strcmp(what, "minor"))
+        *got = set.minor;
     else if (!strcmp(what, "tempo"))
         *got = set.tempo;
     else if (!strcmp(what, "strike"))

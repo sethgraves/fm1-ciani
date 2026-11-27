@@ -30,7 +30,7 @@
 #define GT_SR 44100.0f
 #define GT_LAYERS 3
 #define GT_STEPS 16
-#define GT_DEGREES 10                  /* the pentatonic set, two octaves: 0..9 */
+#define GT_DEGREES 10                  /* the pentatonic set, two octaves: 0..9 (minor or major) */
 
 typedef struct {
     float root_hz;                     /* the pattern's root, its degree 0 */
@@ -54,6 +54,8 @@ typedef struct {
 typedef struct {
     gt_layer_t layer[GT_LAYERS];
     float tempo;                       /* beats a second, the shared pulse every layer's speed is a fraction of */
+    uint8_t minor;                     /* 1: the minor pentatonic, 0: the major. The same shape from another note,
+                                        * so a pattern keeps its contour either way */
     uint8_t playing;                   /* 0: no new strikes (the last ones ring out) */
 } gt_state_t;
 

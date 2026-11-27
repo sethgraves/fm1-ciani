@@ -33,6 +33,7 @@ they don't play notes. The screen shows each layer's vactrol light as a lamp, an
 | PRESET | the tempo, shared by every layer |
 | SEQ | a new pattern for that layer |
 | KEYS, OCT - / + | move everything to that key, or an octave |
+| Two keys | a key with the one three above it: there, and minor; with the one four above: there, and major (minor is the default) |
 | SELECT | the page, 1 to 3, for the layer being edited |
 | Page 1 | PITCH (the layer's pitch from the root), SPEED (the layer's steps against the tempo, 1/4 to 4), STRIKE (how hard), DECAY (the vactrol's fall) |
 | Page 2 | RATIO (the modulator's pitch over the carrier's), INDEX (how hard it pushes), FOLD (the wavefolder), RES (the gate's lowpass resonance, 0 is combo mode) |

@@ -53,8 +53,9 @@ static const float CK[5] = {-12.000f, 17.647f, -27.777f, 36.363f, -21.428f};
 /* between two thresholds the whole folder is a line: with the first n cells on, y = SL[n] x - sgn(x) SB[n] */
 static float SL[6], SBN[6];
 
-/* the notes: a major pentatonic over two octaves, semitones from the root. No two clash */
-static const float SCALE_SEMI[GT_DEGREES] = {0, 2, 4, 7, 9, 12, 14, 16, 19, 21};
+/* the notes: a pentatonic over two octaves, semitones from the root. No two clash. Minor, or major */
+static const float SCALE_MINOR[GT_DEGREES] = {0, 3, 5, 7, 10, 12, 15, 17, 19, 22};
+static const float SCALE_MAJOR[GT_DEGREES] = {0, 2, 4, 7, 9, 12, 14, 16, 19, 21};
 
 /* ---- a voice ---- */
 #define NV 4                           /* a layer's */
@@ -168,6 +169,7 @@ void gt_init(void)
         pattern_new(l);
     }
     cur.tempo = 4.0f;
+    cur.minor = 1;
     cur.playing = 0;
     clk = 0.999f;                      /* the first tick, and every layer's first step, come at once */
     tick = 0xFFFFFFFFu;
@@ -290,7 +292,7 @@ static void strike(int l, int degree, float hardness, float fold01, float decay0
     int i, pick = 0;
     float least = 4.0f;
     voice_t *v;
-    const float hz = c->root_hz * fm_exp2f(SCALE_SEMI[degree] * (1.0f / 12.0f));
+    const float hz = c->root_hz * fm_exp2f((cur.minor ? SCALE_MINOR : SCALE_MAJOR)[degree] * (1.0f / 12.0f));
     int busy = 0, own = 0, m;
     for (m = 0; m < GT_LAYERS; m++)
         for (i = 0; i < NV; i++)
