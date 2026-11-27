@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 Seth Graves; built on fm1-base by Charles Vestal */
-/* The voice: an FM pair (the complex oscillator, step 2) through a model of the Buchla 292 low pass gate, struck on a steady pulse.
+/* The voice: an FM pair (the complex oscillator, step 2), a wavefolder (step 3), then a model of the Buchla 292 low pass gate, struck on a steady pulse.
  *
  * The gate is written from Julian Parker and Stefano D'Angelo, "A Digital Model of the Buchla Lowpass-Gate"
  * (DAFx 2013): the audio circuit's state equations (their eqs 5-6) with C3's derivative folded in, so it is one
@@ -19,6 +19,7 @@ typedef struct {
     float hz;                          /* the carrier's pitch */
     float ratio;                       /* the modulator's pitch over the carrier's */
     float index;                       /* how hard the modulator pushes: 0 a pure sine .. 10 a growl (radians) */
+    float fold;                        /* 0..1: the wavefolder, clean .. rubbery */
     float rate;                        /* strikes a second */
     float strike;                      /* 0..1: how hard (the pulse's current and length) */
     float decay;                       /* 0..1: the vactrol's fall, short and dry .. long and bouncy */

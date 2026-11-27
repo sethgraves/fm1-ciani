@@ -8,25 +8,25 @@ across the stereo field.
 
 ## Where it is
 
-Step 2 of 6: an FM pair (two sines, one bending the other, after the Buchla 259's complex oscillator) through a
-model of the Buchla 292 low pass gate, struck on a steady pulse. The screen shows the vactrol's light as a lamp.
+Step 3 of 6: an FM pair (two sines, one bending the other, after the Buchla 259's complex oscillator), the 259's
+wavefolder, then a model of the Buchla 292 low pass gate, struck on a steady pulse. The screen shows the vactrol's light as a lamp.
 
 | Step | | |
 | --- | --- | --- |
 | 1 | One note: a sine through the low pass gate | done |
-| 2 | The complex oscillator (an FM pair) into the gate | **now** |
-| 3 | The wavefolder between them | |
+| 2 | The complex oscillator (an FM pair) into the gate | done |
+| 3 | The wavefolder between them | **now** |
 | 4 | v2: sequencer, Source of Uncertainty, playable keys | |
 | 5 | v3: movement across the stereo field | |
 | 6 | Macros, presets, release | |
 
-## The controls (step 2)
+## The controls (step 3)
 
 | Control | |
 | --- | --- |
 | PLAY | the pulse on / off (the last strike rings out) |
 | K1 to K4 | PITCH (from A3), RATE (strikes a second), STRIKE (how hard), DECAY (the vactrol's fall) |
-| SELECT | the second page: RATIO (the modulator's pitch over the carrier's), INDEX (how hard it pushes), RES (the gate's lowpass resonance, 0 is combo mode) |
+| SELECT | the second page: RATIO (the modulator's pitch over the carrier's), INDEX (how hard it pushes), FOLD (the wavefolder), RES (the gate's lowpass resonance, 0 is combo mode) |
 | SAVE | keeps it for the next power-on |
 
 ## The gate
@@ -36,6 +36,13 @@ Lowpass-Gate](https://dafx.de/paper-archive/details/uqLQLFI9j52bBmv10UKKMg) (DAF
 (their equations 5 and 6, with C3's term folded in so it is one 2 x 2 linear system, integrated with the trapezoidal
 rule), the vactrol's current-to-resistance curve (their equation 39), and the vactrol's slow fall, quicker while it
 is bright. The strike is a short pulse of LED current, as a pinged 292. See `app/dsp/gate.c`.
+
+## The wavefolder
+
+The 259's five folding cells and direct path, from Fabián Esqueda, Henri Pöntynen, Vesa Välimäki and Julian
+Parker, [Virtual Analog Buchla 259 Wavefolder](https://dafx.de/paper-archive/details/zmNQ8s5sZVhM_ObMB_D8tg)
+(DAFx 2017, equations 13 to 18). The paper's antialiasing assumes a pure sine in; here the folder takes an FM pair,
+so it is antialiased by the first-order antiderivative method instead.
 
 ## Building
 

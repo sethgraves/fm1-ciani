@@ -2,7 +2,11 @@
  * Copyright (C) 2026 Seth Graves; built on fm1-base by Charles Vestal */
 /* The voice (gate.h). One compilation unit, -O2.
  * Step 2: the complex oscillator. Two sines, the modulator bending the carrier's phase (phase modulation, which
- * sounds as FM and stays in tune at any depth), as a Buchla 259's modulation oscillator on its principal one. */
+ * sounds as FM and stays in tune at any depth), as a Buchla 259's modulation oscillator on its principal one.
+ * Step 3: the wavefolder between them, the 259's five folding cells and direct path as Esqueda, Pontynen, Valimaki
+ * and Parker model it ("Virtual Analog Buchla 259 Wavefolder", DAFx 2017, eqs 13-18). Their antialiasing (BLAMP)
+ * assumes a pure sine in; this one takes an FM pair, so it is antialiased by the first-order antiderivative method
+ * instead, each cell's slope taken exactly where both samples sit on one piece (no small differences to lose). */
 #include "gate.h"
 #include "fastmath.h"
 
@@ -41,6 +45,7 @@ static float clk;                      /* the strike clock, 0..1 a period */
 static uint32_t pulse_left;            /* samples left in this strike's pulse */
 static float vac;                      /* the vactrol, 0 dark .. 1 fully lit */
 static float vx, vo, u1;               /* the gate's two capacitor voltages and the last input */
+static float fold_x1;                  /* the folder's last input */
 static float gain_now;
 
 volatile float gt_vactrol;
@@ -60,11 +65,12 @@ void gt_init(void)
     cur.res = 0.0f;
     cur.ratio = 1.0f;
     cur.index = 0.0f;
+    cur.fold = 0.0f;
     cur.playing = 0;
     ph = phm = 0;
     clk = 0.999f;                      /* the first strike comes at once */
     pulse_left = 0;
-    vac = vx = vo = u1 = 0.0f;
+    vac = vx = vo = u1 = fold_x1 = 0.0f;
     gain_now = 0.0f;
     pend_full = 0;
 }
@@ -84,6 +90,42 @@ void gt_panic(void)
     vac = vx = vo = u1 = 0.0f;
     pulse_left = 0;
     cur.playing = 0;
+}
+
+/* the 259's folding cells (Esqueda et al. eqs 13-18): above its threshold g a cell gives a x - b sgn(x), else 0;
+ * the sum is k1 V1 + .. + k5 V5 + 5 x */
+static const float CA[5] = {0.8333f, 0.3768f, 0.2829f, 0.5743f, 0.2673f};
+static const float CB[5] = {0.5000f, 1.1281f, 1.5446f, 1.0338f, 1.0907f};
+static const float CG[5] = {0.6000f, 2.9940f, 5.4600f, 1.8000f, 4.0800f};
+static const float CK[5] = {-12.000f, -27.777f, -21.428f, 17.647f, 36.363f};
+
+/* a cell's antiderivative, 0 below its threshold and continuous at it */
+static inline float cell_F(int c, float x)
+{
+    float ax = fm_fabsf(x);
+    return ax > CG[c] ? 0.5f * CA[c] * x * x - CB[c] * ax + 0.5f * CB[c] * CG[c] : 0.0f;
+}
+
+/* the folder, antialiased: the mean of its curve between the last input and this one */
+static float fold(float x)
+{
+    const float x1 = fold_x1;
+    float y = 2.5f * (x + x1);           /* the direct path, 5 x averaged */
+    int c;
+    fold_x1 = x;
+    for (c = 0; c < 5; c++) {
+        const float g = CG[c];
+        const int on = fm_fabsf(x) > g, on1 = fm_fabsf(x1) > g;
+        float v;
+        if (!on && !on1)
+            continue;
+        if (on && on1 && (x > 0.0f) == (x1 > 0.0f))   /* one piece: its mean slope, exactly */
+            v = 0.5f * CA[c] * (x + x1) - (x > 0.0f ? CB[c] : -CB[c]);
+        else                             /* across a corner: the samples differ by more than a hair here */
+            v = (cell_F(c, x) - cell_F(c, x1)) / (x - x1);
+        y += CK[c] * v;
+    }
+    return y;
 }
 
 static inline float sine_at(uint32_t p)
@@ -107,6 +149,8 @@ static void block(int32_t *out, uint32_t k, float gain)
     const float res = fm_clampf(cur.res, 0.0f, 0.95f);
     const uint32_t incm = (uint32_t)(fm_maxf(cur.hz * cur.ratio, 0.0f) * (4294967296.0f / GT_SR) + 0.5f);
     const float index = fm_clampf(cur.index, 0.0f, 10.0f);
+    const float fd = fm_clampf(cur.fold, 0.0f, 1.0f);
+    const float drive_in = 0.55f + 9.45f * fd * fd;   /* volts into the folder: under its first fold .. 10 V */
     float g0 = gain_now, dg = (gain - gain_now) / (float)k, pk = gt_peak;
     uint32_t j;
 
@@ -163,7 +207,7 @@ static void block(int32_t *out, uint32_t k, float gain)
             turns -= (float)(int32_t)turns;
             if (turns < 0.0f)
                 turns += 1.0f;
-            u = 0.8f * sine_at(ph + (uint32_t)(turns * 4294967040.0f));
+            u = 0.8f * (1.0f / 3.4f) * fold(drive_in * sine_at(ph + (uint32_t)(turns * 4294967040.0f)));
             ph += inc;
             phm += incm;
         }

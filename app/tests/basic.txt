@@ -64,3 +64,33 @@ turn K4 20
 wav fm-octave-long.wav
 wait 5000
 wavstop
+# step 3: the wavefolder, page 2 K3. Back to the middle decay, ratio 1, gentle index
+turn K4 -20
+turn SELECT 1
+turn K1 -5
+expect ratio 100
+turn K2 -10
+expect index 30
+turn K3 -15
+expect fold 0
+wav fold-0.wav
+wait 4000
+wavstop
+turn K3 20
+expect fold 40
+wav fold-40.wav
+wait 4000
+wavstop
+turn K3 30
+expect fold 100
+wav fold-100.wav
+wait 4000
+wavstop
+shot page2-fold.png
+# folded bell
+turn K1 7
+turn K3 -20
+expect ratio 276
+wav fold-bell.wav
+wait 4000
+wavstop

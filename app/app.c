@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 Seth Graves; built on fm1-base by Charles Vestal */
-/* CIANI (working name), step 2: an FM pair (the complex oscillator) through a Buchla low pass gate model
+/* CIANI (working name), step 3: an FM pair (the complex oscillator), a Buchla 259 wavefolder, a Buchla low pass gate model
  * (dsp/gate.c), struck on a pulse.
  * The screen shows the vactrol's light as a lamp.
  *
@@ -9,7 +9,8 @@
  *   K3 STRIKE   how hard each strike hits the gate         K4 DECAY    the vactrol's fall, short to long
  *   SELECT      the second page:  K1 RATIO  the modulator's pitch over the carrier's
  *                                 K2 INDEX  how hard the modulator pushes (0: a pure sine)
- *                                 K3 RES    the gate's lowpass resonance (0: combo mode)
+ *                                 K3 FOLD   the wavefolder: clean to bright and rubbery
+ *                                 K4 RES    the gate's lowpass resonance (0: combo mode)
  *   MASTER      volume                                      SAVE        keeps it for the next power-on
  *
  * Part of the unity build (device/unity.c, host/plat_host.c), after the platform: gfx.c and announce.c are in scope. */
@@ -17,7 +18,7 @@
 #include "gate.h"
 
 /* --------------------------------------------------------------- settings --- */
-#define SET_MAGIC 0x43494132u            /* "CIA2" */
+#define SET_MAGIC 0x43494133u            /* "CIA3" */
 typedef struct {
     uint32_t magic;
     int8_t semi;                         /* PITCH: -24 .. +24 from A3 */
@@ -27,6 +28,7 @@ typedef struct {
     uint8_t res;                         /* RES: 0 .. 100 */
     uint8_t ratio;                       /* RATIO: a place in RATIOS */
     uint8_t index;                       /* INDEX: 0 .. 100 */
+    uint8_t fold;                        /* FOLD: 0 .. 100 */
     uint8_t playing;
 } settings_t;
 static settings_t set;
@@ -48,6 +50,7 @@ static void settings_defaults(void)
     set.res = 0;
     set.ratio = RATIO_ONE;
     set.index = 30;
+    set.fold = 30;
     set.playing = 1;
 }
 
@@ -55,7 +58,7 @@ static int settings_ok(void)
 {
     return set.magic == SET_MAGIC && set.semi >= -24 && set.semi <= 24 && set.rate >= 2 && set.rate <= 120 &&
            set.strike <= 100 && set.decay <= 100 && set.res <= 100 && set.ratio < N_RATIOS &&
-           set.index <= 100 && set.playing <= 1;
+           set.index <= 100 && set.fold <= 100 && set.playing <= 1;
 }
 
 /* -------------------------------------------------------------- the voice --- */
@@ -76,6 +79,7 @@ static void voice_update(void)
         float x = (float)set.index * 0.01f;
         st.index = 10.0f * x * x;        /* fine at the gentle end, where most of the sweetness is */
     }
+    st.fold = (float)set.fold * 0.01f;
     st.playing = set.playing;
     st_dirty = 1;
 }
@@ -177,7 +181,7 @@ void app_say(const char *a, const char *b)
 }
 
 /* two pages of four */
-static const char *const KNOB_NAME[8] = {"PITCH", "RATE", "STRIKE", "DECAY", "RATIO", "INDEX", "RES", ""};
+static const char *const KNOB_NAME[8] = {"PITCH", "RATE", "STRIKE", "DECAY", "RATIO", "INDEX", "FOLD", "RES"};
 
 static void knob_text(int k, char *t)
 {
@@ -211,6 +215,9 @@ static void knob_text(int k, char *t)
         int_text(set.index, t, 0);
         break;
     case 6:
+        int_text(set.fold, t, 0);
+        break;
+    case 7:
         int_text(set.res, t, 0);
         break;
     default:
@@ -241,6 +248,9 @@ static void knob_turn(int k, int32_t e)
         set.index = (uint8_t)clamp((int32_t)set.index + e * 2, 0, 100);
         break;
     case 6:
+        set.fold = (uint8_t)clamp((int32_t)set.fold + e * 2, 0, 100);
+        break;
+    case 7:
         set.res = (uint8_t)clamp((int32_t)set.res + e * 2, 0, 100);
         break;
     default:
@@ -441,6 +451,8 @@ int app_expect(const char *what, int *got)
         *got = RATIOS[set.ratio];
     else if (!strcmp(what, "index"))
         *got = set.index;
+    else if (!strcmp(what, "fold"))
+        *got = set.fold;
     else if (!strcmp(what, "res"))
         *got = set.res;
     else if (!strcmp(what, "dirty"))
