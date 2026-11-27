@@ -5,6 +5,8 @@
  * A voice: an FM pair (the complex oscillator), a Buchla 259 wavefolder, then a Buchla 292 low pass gate, struck
  * by a short pulse of LED current.
  *
+ * The pad (below): three held notes that glue the layers together.
+ *
  * A layer: four voices (so a note rings on while the next is struck) and its own pattern, as one of the several
  * sequences a Buchla cabinet ran at once. Three layers, each with its own sound, speed and length, so they drift
  * against each other.
@@ -51,8 +53,24 @@ typedef struct {
 
 #define GT_TICKS 12                    /* the shared clock's ticks a beat: x4 is 3 a step, x1/4 is 48 */
 
+/* the pad: three held notes, an open chord on the root, each gate breathing slowly and out of step with the others,
+ * so it swells and settles but never drops out. The same voice as the layers (FM pair, folder, gate), held open */
+#define GT_PAD_VOICES 3
+enum { GT_VOICING_ROOT, GT_VOICING_FIFTH, GT_VOICING_OPEN, GT_VOICING_CLOSE, GT_VOICINGS };
+typedef struct {
+    float root_hz;                     /* its root (the keys' root, moved by its PITCH) */
+    float swell;                       /* seconds a breath takes */
+    float breath;                      /* 0..1: how far each note rises and falls (0: held steady) */
+    float bright;                      /* 0..1: how far the gates open */
+    float ratio, index, fold, res;     /* the voice, as a layer's */
+    float uncert;                      /* 0..1: the notes drift apart, the timbre wanders */
+    float level;                       /* 0..1; 0 silences it */
+    uint8_t voicing;                   /* GT_VOICING_* */
+} gt_pad_t;
+
 typedef struct {
     gt_layer_t layer[GT_LAYERS];
+    gt_pad_t pad;
     float tempo;                       /* beats a second, the shared pulse every layer's speed is a fraction of */
     uint8_t minor;                     /* 1: the minor pentatonic, 0: the major. The same shape from another note,
                                         * so a pattern keeps its contour either way */
@@ -73,3 +91,4 @@ extern volatile uint8_t gt_skipped[GT_LAYERS];         /* 1: chance kept the las
 extern volatile float gt_vactrol[GT_LAYERS];           /* each layer's brightest voice's light now, 0..1 */
 extern volatile uint32_t gt_strikes;                   /* strikes since power-on, all layers */
 extern volatile uint32_t gt_mutations;                 /* notes moved by chance since power-on */
+extern volatile float gt_pad_light[GT_PAD_VOICES];     /* each pad note's vactrol light now, 0..1 */

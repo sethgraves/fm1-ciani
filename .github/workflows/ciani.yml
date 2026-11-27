@@ -33,6 +33,7 @@ jobs:
         python3 base/tools/build.py app --host
         mkdir -p build/host-run
         app/build/host/ciani_host app/tests/basic.txt build/host-run
+        app/build/host/ciani_host app/tests/pad.txt build/host-run
       packages: build/out/*
 
   # the browser emulator (fm1-base tools/build.py --web), published on GitHub Pages

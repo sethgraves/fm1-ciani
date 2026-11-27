@@ -61,6 +61,7 @@ static const float SCALE_MAJOR[GT_DEGREES] = {0, 2, 4, 7, 9, 12, 14, 16, 19, 21}
 #define NV 4                           /* a layer's */
 #define MAX_BUSY 9                     /* ringing at once, all layers: past it a layer reuses its own darkest voice.
                                         * Keeps the worst case (every layer fast, long and fully folded) in hand */
+#define MAX_BUSY_PAD 7                 /* the same while the pad sounds (its three notes are always on) */
 typedef struct {
     uint32_t ph, phm, inc, incm;       /* the carrier's and modulator's phases (2^32 a turn) and steps */
     uint32_t pulse_left;               /* samples left in this strike's pulse */
@@ -83,6 +84,20 @@ typedef struct {
     uint8_t seed_seen;
 } layer_t;
 static layer_t L[GT_LAYERS];
+
+/* ---- the pad ---- */
+static voice_t pv[GT_PAD_VOICES];
+static float pad_hz[GT_PAD_VOICES];    /* each note's pitch now (it glides to where the chord says) */
+static float pad_drift[GT_PAD_VOICES]; /* each note's slow wander, -1..1 */
+static uint32_t pad_breath;            /* the breath's phase, 2^32 a breath */
+static float pad_walk_index, pad_walk_fold;   /* the timbre's slow wander, -1..1 */
+volatile float gt_pad_light[GT_PAD_VOICES];
+
+/* the chords, semitones from the pad's root: [minor][voicing] */
+static const float PAD_CHORD[2][GT_VOICINGS][GT_PAD_VOICES] = {
+    {{0, 12, 24}, {0, 7, 12}, {0, 7, 16}, {0, 4, 7}},     /* major: root and octaves, fifth, open, close */
+    {{0, 12, 24}, {0, 7, 12}, {0, 7, 15}, {0, 3, 7}},     /* minor */
+};
 
 /* the hand-over: main loop -> render */
 static gt_state_t cur, pend;
@@ -170,6 +185,23 @@ void gt_init(void)
     }
     cur.tempo = 4.0f;
     cur.minor = 1;
+    {
+        gt_pad_t p = {0};
+        p.root_hz = 110.0f;
+        p.swell = 12.0f;
+        p.bright = 0.5f;
+        p.ratio = 1.0f;
+        p.voicing = GT_VOICING_OPEN;
+        cur.pad = p;
+        for (i = 0; i < GT_PAD_VOICES; i++) {
+            voice_t z = {0};
+            pv[i] = z;
+            pad_hz[i] = 0.0f;
+            pad_drift[i] = 0.0f;
+        }
+        pad_breath = 0;
+        pad_walk_index = pad_walk_fold = 0.0f;
+    }
     cur.playing = 0;
     clk = 0.999f;                      /* the first tick, and every layer's first step, come at once */
     tick = 0xFFFFFFFFu;
@@ -197,6 +229,10 @@ void gt_panic(void)
             v->pulse_left = 0;
             v->busy = 0;
         }
+    for (i = 0; i < GT_PAD_VOICES; i++) {
+        pv[i].vac = pv[i].vx = pv[i].vo = pv[i].u1 = pv[i].fold_x1 = 0.0f;
+        pv[i].busy = 0;
+    }
     cur.playing = 0;
 }
 
@@ -284,6 +320,59 @@ static void coefs(voice_t *v, float res)
     v->k_down = fm_minf(h / (v->t_down * (0.15f + 0.85f * (1.0f - v->vac))), 1.0f);
 }
 
+/* a voice's next sample: the FM pair at this index, the folder, the gate's trapezoidal step:
+ * (I - hA/2) x_n = (I + hA/2) x_n-1 + (h/2) B (u_n + u_n-1) */
+static inline float voice_out(voice_t *v, float index)
+{
+    const float hh = 0.5f / GT_SR;
+    float m = sine_at(v->phm), turns = index * m * (1.0f / FM_TWO_PI), u, rx, ro;
+    turns -= (float)(int32_t)turns;
+    if (turns < 0.0f)
+        turns += 1.0f;
+    u = 0.8f * (1.0f / 3.4f) * fold(v, v->fold_in * sine_at(v->ph + (uint32_t)(turns * 4294967040.0f)));
+    v->ph += v->inc;
+    v->phm += v->incm;
+    rx = v->vx + hh * (v->cp * v->vx + v->cq * v->vo + v->cr * (u + v->u1));
+    ro = v->vo + hh * (v->ca1 * v->vx + v->ca2 * v->vo);
+    v->vx = fm_flush(v->n11 * rx + v->n12 * ro);
+    v->vo = fm_flush(v->n21 * rx + v->n22 * ro);
+    v->u1 = u;
+    return v->vo;
+}
+
+/* ---- the pad: once a block, where each note should be; its gates, every COEF_N samples ---- */
+static void pad_block(uint32_t k)
+{
+    const gt_pad_t *c = &cur.pad;
+    const float u = fm_clampf(c->uncert, 0.0f, 1.0f);
+    const float *chord = PAD_CHORD[cur.minor ? 1 : 0][c->voicing < GT_VOICINGS ? c->voicing : GT_VOICING_OPEN];
+    const float glide = 1.0f - fm_exp2f(-(float)k / (0.35f * GT_SR) * 1.4427f);   /* about 0.35 s to arrive */
+    int i;
+    pad_breath += (uint32_t)((float)k / (fm_clampf(c->swell, 1.0f, 60.0f) * GT_SR) * 4294967296.0f);
+    pad_walk_index = fm_clampf(0.998f * pad_walk_index + 0.02f * rnd11(), -1.0f, 1.0f);
+    pad_walk_fold = fm_clampf(0.998f * pad_walk_fold + 0.02f * rnd11(), -1.0f, 1.0f);
+    for (i = 0; i < GT_PAD_VOICES; i++) {
+        voice_t *v = &pv[i];
+        float hz, f;
+        pad_drift[i] = fm_clampf(0.999f * pad_drift[i] + 0.01f * rnd11(), -1.0f, 1.0f);
+        hz = c->root_hz * fm_exp2f((chord[i] + u * 0.12f * pad_drift[i]) * (1.0f / 12.0f));   /* up to 12 cents */
+        if (pad_hz[i] <= 0.0f || !v->busy)
+            pad_hz[i] = hz;            /* a note coming in starts where it belongs */
+        else
+            pad_hz[i] += (hz - pad_hz[i]) * glide;
+        v->inc = (uint32_t)(fm_minf(pad_hz[i], 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
+        v->incm = (uint32_t)(fm_minf(pad_hz[i] * c->ratio, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
+        f = fm_clampf(c->fold + u * 0.3f * pad_walk_fold, 0.0f, 1.0f);
+        v->fold_in = 0.55f + 9.45f * f * f;
+        if (c->level > 0.0f && cur.playing && !v->busy) {
+            v->vx = v->vo = v->u1 = v->fold_x1 = 0.0f;
+            v->vac = 0.0f;
+            v->t_down = 0.4f;
+            v->busy = 1;
+        }
+    }
+}
+
 /* ---- the sequencer ---- */
 static void strike(int l, int degree, float hardness, float fold01, float decay01)
 {
@@ -300,7 +389,7 @@ static void strike(int l, int degree, float hardness, float fold01, float decay0
     for (i = 0; i < NV; i++)
         own += ly->v[i].busy;
     for (i = 0; i < NV; i++) {         /* the darkest voice: an idle one, else the one nearest done */
-        float d = ly->v[i].busy ? ly->v[i].vac : (busy >= MAX_BUSY && own ? 3.0f : -1.0f);
+        float d = ly->v[i].busy ? ly->v[i].vac : (busy >= (cur.pad.level > 0.0f ? MAX_BUSY_PAD : MAX_BUSY) && own ? 3.0f : -1.0f);
         if (d < least) {
             least = d;
             pick = i;
@@ -377,12 +466,24 @@ static void step(int l)
 
 static void block(int32_t *out, uint32_t k, float gain)
 {
-    const float hh = 0.5f / GT_SR;
     const float clk_inc = fm_clampf(cur.tempo, 0.05f, 20.0f) * (float)GT_TICKS * (1.0f / GT_SR);
     float res[GT_LAYERS], index[GT_LAYERS], bloom[GT_LAYERS], lvl[GT_LAYERS];
     float g0 = gain_now, dg = (gain - gain_now) / (float)k;
+    const gt_pad_t *pc = &cur.pad;
+    const float pad_lvl = fm_clampf(pc->level, 0.0f, 1.0f) * 0.25f;   /* three held notes: kept under the layers */
+    const float pad_res = fm_clampf(pc->res, 0.0f, 0.95f);
+    const float pad_k = (1.0f / GT_SR) / 0.4f;                   /* the gates follow the breath over 0.4 s */
+    float pad_drive[GT_PAD_VOICES], pad_index;
     uint32_t j;
     int i, l;
+
+    pad_block(k);
+    pad_index = fm_clampf(pc->index * (1.0f + fm_clampf(pc->uncert, 0.0f, 1.0f) * 0.5f * pad_walk_index), 0.0f, 10.0f);
+    for (i = 0; i < GT_PAD_VOICES; i++) {   /* each note's breath, a third of a breath from the next */
+        const float br = fm_clampf(pc->breath, 0.0f, 1.0f), op = 0.2f + 0.65f * fm_clampf(pc->bright, 0.0f, 1.0f);
+        const float s = sine_at(pad_breath + (uint32_t)i * 1431655765u);
+        pad_drive[i] = pc->level > 0.0f && cur.playing ? op * (1.0f - br * 0.5f * (1.0f + s)) : 0.0f;
+    }
 
     for (l = 0; l < GT_LAYERS; l++) {
         const gt_layer_t *c = &cur.layer[l];
@@ -413,7 +514,7 @@ static void block(int32_t *out, uint32_t k, float gain)
             float sum = 0.0f;
             for (i = 0; i < NV; i++) {
                 voice_t *v = &ly->v[i];
-                float drive, u, rx, ro;
+                float drive;
                 if (!v->busy)
                     continue;
                 if (fresh)
@@ -423,24 +524,7 @@ static void block(int32_t *out, uint32_t k, float gain)
                     v->pulse_left--;
                 v->vac += (drive - v->vac) * (drive > v->vac ? v->k_up : v->k_down);
 
-                /* the FM pair, the strike's light pushing the index (bloom), then the folder */
-                {
-                    float m = sine_at(v->phm), turns = (index[l] + bloom[l] * v->vac) * m * (1.0f / FM_TWO_PI);
-                    turns -= (float)(int32_t)turns;
-                    if (turns < 0.0f)
-                        turns += 1.0f;
-                    u = 0.8f * (1.0f / 3.4f) *
-                        fold(v, v->fold_in * sine_at(v->ph + (uint32_t)(turns * 4294967040.0f)));
-                    v->ph += v->inc;
-                    v->phm += v->incm;
-                }
-
-                /* the gate's trapezoidal step: (I - hA/2) x_n = (I + hA/2) x_n-1 + (h/2) B (u_n + u_n-1) */
-                rx = v->vx + hh * (v->cp * v->vx + v->cq * v->vo + v->cr * (u + v->u1));
-                ro = v->vo + hh * (v->ca1 * v->vx + v->ca2 * v->vo);
-                v->vx = fm_flush(v->n11 * rx + v->n12 * ro);
-                v->vo = fm_flush(v->n21 * rx + v->n22 * ro);
-                v->u1 = u;
+                voice_out(v, index[l] + bloom[l] * v->vac);   /* the strike's light pushes the index (bloom) */
                 sum += v->vo;
 
                 /* done: dark, quiet and not being struck. It rests until the next strike */
@@ -448,6 +532,23 @@ static void block(int32_t *out, uint32_t k, float gain)
                     v->busy = 0;
             }
             mix += sum * lvl[l];
+        }
+        {
+            float pad = 0.0f;
+            for (i = 0; i < GT_PAD_VOICES; i++) {
+                voice_t *v = &pv[i];
+                if (!v->busy)
+                    continue;
+                if (fresh) {
+                    coefs(v, pad_res);
+                    v->k_up = v->k_down = pad_k;
+                }
+                v->vac += (pad_drive[i] - v->vac) * v->k_up;
+                pad += voice_out(v, pad_index);
+                if ((pc->level <= 0.0f || !cur.playing) && v->vac < 2e-4f && fm_fabsf(v->vo) < 1e-5f)
+                    v->busy = 0;
+            }
+            mix += pad * pad_lvl;
         }
         {
             float y = mix * g0 * 0.9f;
@@ -463,6 +564,8 @@ static void block(int32_t *out, uint32_t k, float gain)
                 light = L[l].v[i].vac;
         gt_vactrol[l] = light;
     }
+    for (i = 0; i < GT_PAD_VOICES; i++)
+        gt_pad_light[i] = pv[i].busy ? pv[i].vac : 0.0f;
     gain_now = gain;
 }
 

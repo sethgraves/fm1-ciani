@@ -8,19 +8,21 @@ across the stereo field.
 
 ## Where it is
 
-v2: three layers, as the several sequences a Buchla cabinet ran at once. Each layer is four Buchla-style voices (an
+v2: three layers and a pad. The layers are as the several sequences a Buchla cabinet ran at once. Each layer is four Buchla-style voices (an
 FM pair after the 259's complex oscillator, the 259's wavefolder, then a model of the 292 low pass gate) struck by
 its own pattern, which a Source of Uncertainty keeps changing. Every layer runs on one shared tempo, at a simple
 fraction of it (x1, x1/2, x1/4 ..), so they land on one grid; their lengths (8, 5 and 7 steps) never line up, so
 together they keep shifting. The keys steer every layer to a new root together;
-they don't play notes. The screen shows each layer's vactrol light as a lamp, and the edited layer's pattern.
+they don't play notes. Under them the pad holds an open chord on the root, the same voice held open, each note breathing
+slowly and out of step with the others so it swells and settles but never drops out. The screen shows a lamp for each
+layer and the pad, and the edited layer's pattern (or the pad's three notes).
 
 | Step | | |
 | --- | --- | --- |
 | 1 | One note: a sine through the low pass gate | done |
 | 2 | The complex oscillator (an FM pair) into the gate | done |
 | 3 | The wavefolder between them | done |
-| 4 | v2: sequencer, Source of Uncertainty, steering from the keys, three layers | **now** |
+| 4 | v2: sequencer, Source of Uncertainty, steering from the keys, three layers, the pad | **now** |
 | 5 | v3: movement across the stereo field | |
 | 6 | Macros, presets, release | |
 
@@ -29,7 +31,7 @@ they don't play notes. The screen shows each layer's vactrol light as a lamp, an
 | Control | |
 | --- | --- |
 | PLAY | the layers on / off (the last notes ring out) |
-| ALGO | the layer to edit: A, B or C |
+| ALGO | what to edit: layer A, B or C, or P, the pad |
 | PRESET | the tempo, shared by every layer |
 | SEQ | a new pattern for that layer |
 | KEYS, OCT - / + | move everything to that key, or an octave |
@@ -38,6 +40,7 @@ they don't play notes. The screen shows each layer's vactrol light as a lamp, an
 | Page 1 | PITCH (the layer's pitch from the root), SPEED (the layer's steps against the tempo, 1/4 to 4), STRIKE (how hard), DECAY (the vactrol's fall) |
 | Page 2 | RATIO (the modulator's pitch over the carrier's), INDEX (how hard it pushes), FOLD (the wavefolder), RES (the gate's lowpass resonance, 0 is combo mode) |
 | Page 3 | LENGTH (steps), UNCERT (the Source of Uncertainty), BLOOM (how much a strike brightens its note), LEVEL (0 is off) |
+| The pad's pages | 1: PITCH, SWELL (seconds a breath), BREATH (how far each note rises and falls), BRIGHT (how open the gates are); 2: RATIO, INDEX, FOLD, RES; 3: VOICING (octaves, fifth, open, close), UNCERT (the notes drift apart, the timbre wanders), LEVEL |
 | SAVE | keeps it all, the patterns too |
 
 ## The Source of Uncertainty

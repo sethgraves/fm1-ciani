@@ -1,17 +1,21 @@
 # CIANI manual (working name, v2)
 
-Three layers, as the several sequences a Buchla cabinet ran at once. Each layer is four Buchla-style voices struck by
+Three layers and a pad. The layers are as the several sequences a Buchla cabinet ran at once. Each layer is four Buchla-style voices struck by
 its own short pattern. All three run on one shared tempo, each at a simple fraction of it, so they land on one grid;
 their lengths differ, so together they keep shifting.
 Each voice is an FM pair (two sine waves, one bending the
 other's pitch), then a model of the Buchla 259's wavefolder, then a model of the Buchla 292 low pass gate. Each
 strike lights the gate's vactrol; it opens loudness and brightness together, then lets them fall back with a soft,
-uneven decay. The lamps on the screen are each layer's vactrol light; the bars under them are the edited layer's pattern.
+uneven decay. Under them, the pad holds an open chord on the root: three notes of the same voice, the gates held open and breathing
+slowly, each out of step with the others, so it swells and settles but never drops out. It follows the keys, gliding to
+the new chord.
+
+The lamps on the screen are each layer's and the pad's vactrol light; the bars under them are the edited layer's pattern.
 
 The keys steer rather than play: press one and every layer moves to that key together.
 
 - **PLAY**: the layers on or off. The last notes ring out.
-- **ALGO**: the layer to edit, A, B or C. The pages below are that layer's.
+- **ALGO**: what to edit: layer A, B or C, or P, the pad. The pages below are that layer's (the pad's are at the end).
 - **PRESET**: the tempo, shared by every layer (beats a second).
 - **SEQ**: a new pattern for that layer.
 - **KEYS**, **OCT -** and **OCT +**: move everything to that key, or an octave down or up.
@@ -38,5 +42,15 @@ Page 3
   back, and each note's fold, decay and strike wander.
 - **BLOOM**: how much a strike brightens its note. Each note starts bright and settles as it fades.
 - **LEVEL**: the layer's loudness. 0 turns it off.
+
+The pad (ALGO to P)
+- **PITCH**: the pad's pitch from the root (an octave under it to start).
+- **SWELL**: seconds a breath takes, 2 to 60.
+- **BREATH**: how far each note rises and falls. 0 holds it steady.
+- **BRIGHT**: how far the gates open. Higher is louder and brighter.
+- **RATIO**, **INDEX**, **FOLD**, **RES**: the voice, as a layer's.
+- **VOICING**: the chord: octaves, fifth, open (root, fifth and the third an octave up) or close.
+- **UNCERT**: the notes drift slightly apart, and the timbre wanders.
+- **LEVEL**: the pad's loudness. 0 turns it off.
 
 **SAVE** keeps the settings and all three patterns for the next power-on.

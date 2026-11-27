@@ -1,0 +1,49 @@
+# CIANI's pad in the host simulator: app/build/host/ciani_host app/tests/pad.txt OUTDIR
+wait 600
+expect pad_level 70
+expect voicing 2
+expect swell 12
+# everything together
+wav pad-with-layers.wav
+wait 24000
+wavstop
+shot pad-with-layers.png
+# the pad alone: the three layers to 0
+turn SELECT 2
+turn K4 -50
+turn ALGO 1
+turn K4 -50
+turn ALGO 1
+turn K4 -50
+turn ALGO 1
+expect pad_level 70
+wav pad-alone.wav
+wait 24000
+shot pad-page3.png
+# steered: it glides
+key 7 down
+key 7 up
+wait 6000
+key 4 down
+key 7 down
+key 4 up
+key 7 up
+wait 6000
+wavstop
+expect root 57
+expect minor 1
+# close voicing, brighter, a faster breath
+turn K1 1
+expect voicing 3
+turn SELECT -2
+turn K2 -6
+expect swell 6
+turn K4 15
+wav pad-close-bright.wav
+wait 14000
+wavstop
+expect pad_light >100
+# STOP: the pad fades
+tap PLAY
+wait 3000
+expect pad_light <20
