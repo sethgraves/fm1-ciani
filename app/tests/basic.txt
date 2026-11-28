@@ -4,7 +4,7 @@ wait 600
 expect playing 1
 expect layer 0
 expect length 8
-expect speed 12
+expect speed 6
 expect tempo 24
 expect minor 1
 wav layers-default.wav

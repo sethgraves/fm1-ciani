@@ -46,10 +46,20 @@ typedef struct {
     float bloom;                       /* 0..1: how far a strike pushes the index up (bright at the strike) */
     float uncert;                      /* 0..1: the Source of Uncertainty */
     float level;                       /* 0..1: the layer's loudness; 0 silences it (it stops striking) */
+    float hold;                        /* 0..1: how much of its step a note holds the gate open: 0 a pluck, 1 legato */
+    float tone;                        /* 0..1: the layer's colour after the gates, dark .. open (a lowpass) */
+    float glide;                       /* 0..1: 0 four voices, each note its own; above, one voice sliding note to note
+                                        * (a lead): a small step a quick slide, a leap a longer swoop */
+    float verb;                        /* 0..1: how much of it goes to the reverb (the lead's space) */
+    uint8_t style;                     /* GT_STYLE_*: how a new pattern is made */
     uint8_t length;                    /* steps in the pattern, 1..16 */
     uint8_t reseed;                    /* a count: when it changes, a new pattern */
     uint32_t seed;                     /* stirred into the chance when it does (the time it was asked for) */
 } gt_layer_t;
+
+/* how a layer's new patterns are made: a line that wanders (and comes home to the root), an arpeggio up and down
+ * the chord, or the anchor's root, fifth and octave */
+enum { GT_STYLE_LINE, GT_STYLE_ARP, GT_STYLE_ANCHOR, GT_STYLES };
 
 #define GT_TICKS 12                    /* the shared clock's ticks a beat: x4 is 3 a step, x1/4 is 48 */
 
@@ -65,6 +75,7 @@ typedef struct {
     float ratio, index, fold, res;     /* the voice, as a layer's */
     float uncert;                      /* 0..1: the notes drift apart, the timbre wanders */
     float level;                       /* 0..1; 0 silences it */
+    float tone;                        /* 0..1: its colour, dark .. open (a lowpass) */
     uint8_t voicing;                   /* GT_VOICING_* */
 } gt_pad_t;
 
@@ -80,7 +91,8 @@ typedef struct {
 void gt_init(void);
 void gt_pattern_set(int layer, const uint8_t *deg, const uint8_t *on);   /* before the audio starts */
 int gt_commit(const gt_state_t *s);    /* 1 taken; 0 the last is not yet taken (try again next frame) */
-void gt_render(int32_t *lr, uint32_t n, float gain);   /* n stereo frames, 24-bit; gain 0..1 */
+void gt_render(int32_t *lr, uint32_t n, float gain);   /* n stereo frames, 24-bit; gain 0..1. Stereo from the
+                                                          * reverb; the voices sit in the middle */
 void gt_panic(void);
 
 /* for the screen, SAVE and the tests (written by the render) */

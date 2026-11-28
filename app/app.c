@@ -3,7 +3,8 @@
 /* CIANI (working name), v2: three layers and a pad. The layers are as the several sequences a Buchla cabinet ran at once. Each layer is four
  * Buchla-style voices (dsp/gate.c: an FM pair, a 259 wavefolder, a 292 low pass gate) struck by its own pattern,
  * which the Source of Uncertainty keeps changing. The keys steer: they move every layer to a new root together,
- * they do not play notes. The pad holds an open chord on the root under them, each note breathing slowly.
+ * they do not play notes. Each layer has a role built in: A the arpeggio, B the bass, C the lead (held notes,
+ * sliding between them, in a reverb). The pad holds an open chord on the root under them, breathing slowly.
  *
  *   PLAY        the layers on / off (the last notes ring out)
  *   ALGO        what to edit: layer A, B or C, or P, the pad        PRESET      the tempo, shared by every layer
@@ -26,7 +27,7 @@
 #include "gate.h"
 
 /* --------------------------------------------------------------- settings --- */
-#define SET_MAGIC 0x43494139u            /* "CIA9": new defaults, so an older save makes way for them */
+#define SET_MAGIC 0x4349410Au            /* "CIA" 10: new defaults, so an older save makes way for them */
 #define ROOT_LO 33                       /* A1 */
 #define ROOT_HI 81                       /* A5 */
 typedef struct {
@@ -81,13 +82,30 @@ static const uint8_t SPEED_TICKS[] = {48, 36, 24, 18, 12, 8, 6, 4, 3};
 static const char *const SPEED_TEXT[] = {"1/4", "1/3", "1/2", "2/3", "1", "3/2", "2", "3", "4"};
 #define N_SPEEDS ((int32_t)(sizeof SPEED_TICKS / sizeof SPEED_TICKS[0]))
 
-/* the three layers to start from, on one slow tempo, low, long and round: A on the beat, soft FM and long tails;
- * B low at half speed, the anchor; C an octave up at half speed, quiet, a shimmer (1.50) rather than a clang. Their
- * lengths (8, 5, 7) never line up, so together they keep shifting, but always on one grid */
+/* each layer's role, built in rather than more knobs: how its patterns are made, how long its notes hold, its
+ * colour, whether it slides between notes, and how much of it goes to the reverb.
+ *   A  the arpeggio: up and down the chord, quick and round, the middle
+ *   B  the bass: root, fifth and octave, dark and warm, held a little
+ *   C  the lead: a line, held notes, resonant and brighter, sliding between notes (a leap a longer swoop), in the
+ *      reverb so it stands apart */
+typedef struct {
+    uint8_t style;
+    float hold, tone, glide, verb;
+} role_t;
+static const role_t ROLE[GT_LAYERS] = {
+    {GT_STYLE_ARP, 0.10f, 0.55f, 0.0f, 0.0f},
+    {GT_STYLE_ANCHOR, 0.35f, 0.30f, 0.0f, 0.0f},
+    {GT_STYLE_LINE, 0.85f, 0.70f, 0.45f, 0.55f},
+};
+#define PAD_TONE 0.40f                   /* the pad darker, under everything */
+
+/* the three layers to start from, on one slow tempo: A the arpeggio at twice the tempo, soft FM, little tail; B the
+ * bass at half, near-sine, long; C the lead an octave up at half, held and resonant (RES 45), a little fold for an
+ * edge. Their lengths (8, 5, 7) never line up, so together they keep shifting, but always on one grid */
 static const layer_set_t LAYER_DEFAULT[GT_LAYERS] = {
-    {0, 4, 55, 70, 2, 20, 15, 0, 8, 10, 50, 85, {0}, {0}},
-    {-12, 2, 65, 82, 2, 14, 5, 0, 5, 0, 25, 90, {0}, {0}},
-    {12, 2, 45, 62, 5, 22, 20, 0, 7, 20, 70, 55, {0}, {0}},
+    {0, 6, 45, 50, 2, 12, 0, 0, 8, 10, 30, 70, {0}, {0}},
+    {-12, 2, 65, 80, 2, 6, 0, 0, 5, 0, 15, 90, {0}, {0}},
+    {12, 2, 55, 75, 2, 25, 15, 45, 7, 30, 40, 38, {0}, {0}},
 };
 
 /* the pad to start from: an octave under the root, an open chord, a slow breath, warm and present under the layers */
@@ -156,6 +174,11 @@ static void voice_update(void)
         c->uncert = (float)y->uncert * 0.01f;
         c->bloom = (float)y->bloom * 0.01f;
         c->level = (float)y->level * 0.01f;
+        c->style = ROLE[l].style;
+        c->hold = ROLE[l].hold;
+        c->tone = ROLE[l].tone;
+        c->glide = ROLE[l].glide;
+        c->verb = ROLE[l].verb;
     }
     {
         const pad_set_t *pd = &set.pad;
@@ -172,6 +195,7 @@ static void voice_update(void)
         c->voicing = pd->voicing;
         c->uncert = (float)pd->uncert * 0.01f;
         c->level = (float)pd->level * 0.01f;
+        c->tone = PAD_TONE;
     }
     st.tempo = (float)set.tempo * 0.1f;
     st.minor = set.minor;

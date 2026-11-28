@@ -74,12 +74,15 @@ typedef struct {
     float cp, cq, cr, ca1, ca2;        /* the gate's step, held: x' = (I + hA/2) x + .. solved by */
     float n11, n12, n21, n22;          /* the inverse of (I - hA/2) */
     float fold_x1;                     /* the folder's last input */
+    float hz_now, hz_to;               /* its pitch, and where it is sliding (the same unless a lead slides) */
+    float glide_k;                     /* how far it slides each COEF_N samples */
     uint8_t busy;
 } voice_t;
 
 /* ---- a layer ---- */
 typedef struct {
     voice_t v[NV];
+    float lp1, lp2;                    /* its tone: two one-pole lowpasses after its voices */
     float walk_fold, walk_decay;       /* the smooth random walks, -1..1 */
     uint8_t seed_seen;
 } layer_t;
@@ -106,6 +109,7 @@ static volatile uint8_t pend_full;
 static float clk;                      /* the shared clock, 0..1 a tick */
 static uint32_t tick;                  /* ticks since it started */
 static uint32_t rng = 0x9E3779B9u;
+static void verb_init(void);
 static float gain_now;
 
 volatile uint8_t gt_deg[GT_LAYERS][GT_STEPS];
@@ -126,15 +130,26 @@ static inline uint32_t rnd(void)       /* xorshift32 */
 static inline float rnd01(void) { return (float)(rnd() >> 8) * (1.0f / 16777216.0f); }
 static inline float rnd11(void) { return rnd01() * 2.0f - 1.0f; }
 
-/* a new pattern, pulled toward the root so the key is heard (A minor's notes are C major's too: without a pull to A,
- * the ear hears C). The first step is the root, and the line comes back to it or its octave often. Layer B, the
- * anchor, keeps to the root, fifth and octave. A rest here and there */
+/* a new pattern, by the layer's style. A line is pulled toward the root so the key is heard (A minor's notes are C
+ * major's too: without a pull to A, the ear hears C): it starts on the root and comes back to it or its octave often.
+ * An arpeggio climbs and falls through the chord (its steps are chord tones, ARP_TONE below). The anchor keeps to the
+ * root, fifth and octave. Arpeggios play every step; the others rest here and there */
 static void pattern_new(int l)
 {
     static const uint8_t ANCHOR[4] = {0, 0, 3, 5};   /* root (twice as likely), fifth, octave */
+    static const uint8_t ARP_UPDOWN[10] = {0, 1, 2, 3, 4, 5, 4, 3, 2, 1};
+    static const uint8_t ARP_UP[4] = {0, 1, 2, 3};
+    static const uint8_t ARP_BROKEN[8] = {0, 2, 1, 3, 2, 4, 3, 5};
+    const uint8_t style = cur.layer[l].style;
+    const uint32_t shape = rnd() % 3u;
     int i, d = 0;
     for (i = 0; i < GT_STEPS; i++) {
-        if (l == 1) {
+        if (style == GT_STYLE_ARP) {
+            gt_deg[l][i] = shape == 0u ? ARP_UPDOWN[i % 10] : shape == 1u ? ARP_UP[i % 4] : ARP_BROKEN[i % 8];
+            gt_on[l][i] = 1;
+            continue;
+        }
+        if (style == GT_STYLE_ANCHOR) {
             d = i ? ANCHOR[rnd() & 3u] : 0;
         } else if (i) {
             const uint32_t r = rnd() % 12u;
@@ -151,6 +166,11 @@ static void pattern_new(int l)
         gt_on[l][i] = (uint8_t)(i == 0 || rnd01() > 0.25f);
     }
 }
+
+/* an arpeggio's steps are chord tones, 0..5: root, third, fifth, octave, the third and fifth above it. Where they sit
+ * in the pentatonic set: [minor][tone]. So an arpeggio stays on the chord when the keys turn it major or minor */
+#define ARP_TONES 6
+static const uint8_t ARP_TONE[2][ARP_TONES] = {{0, 2, 3, 5, 7, 8}, {0, 1, 3, 5, 6, 8}};
 
 void gt_pattern_set(int l, const uint8_t *deg, const uint8_t *on)
 {
@@ -169,6 +189,7 @@ void gt_init(void)
     for (i = 0; i <= TN; i++)
         sint[i] = fm_sinf((float)i * (FM_TWO_PI / (float)TN));
     sint[TN] = sint[0];
+    verb_init();
     SL[0] = 5.0f;
     SBN[0] = 0.0f;
     for (i = 0; i < 5; i++) {
@@ -186,6 +207,7 @@ void gt_init(void)
         c.ratio = 1.0f;
         c.length = 8;
         c.level = 1.0f;
+        c.tone = 1.0f;
         cur.layer[l] = c;
         gt_pos[l] = GT_STEPS - 1;      /* so the first is step 0 */
         pattern_new(l);
@@ -199,6 +221,7 @@ void gt_init(void)
         p.bright = 0.5f;
         p.ratio = 1.0f;
         p.voicing = GT_VOICING_OPEN;
+        p.tone = 1.0f;
         cur.pad = p;
         for (i = 0; i < GT_PAD_VOICES; i++) {
             voice_t z = {0};
@@ -395,6 +418,9 @@ static void strike(int l, int degree, float hardness, float fold01, float decay0
             busy += L[m].v[i].busy;
     for (i = 0; i < NV; i++)
         own += ly->v[i].busy;
+    const int mono = c->glide > 0.01f;   /* a lead: one voice, gliding */
+    const float step_s = (float)(c->ticks ? c->ticks : GT_TICKS) / ((float)GT_TICKS * fm_clampf(cur.tempo, 0.05f, 20.0f));
+    uint32_t pulse;
     for (i = 0; i < NV; i++) {         /* the darkest voice: an idle one, else the one nearest done */
         float d = ly->v[i].busy ? ly->v[i].vac : (busy >= (cur.pad.level > 0.0f ? MAX_BUSY_PAD : MAX_BUSY) && own ? 3.0f : -1.0f);
         if (d < least) {
@@ -402,17 +428,34 @@ static void strike(int l, int degree, float hardness, float fold01, float decay0
             pick = i;
         }
     }
+    if (mono)
+        pick = 0;
     v = &ly->v[pick];
-    if (!v->busy) {                    /* a fresh voice starts clean */
+    if (!v->busy) {                    /* a fresh voice starts clean, at its pitch */
         v->vx = v->vo = v->u1 = v->fold_x1 = 0.0f;
         v->vac = 0.0f;
+        v->hz_now = hz;
+    } else if (!mono) {
+        v->hz_now = hz;
+    } else {                           /* a lead already sounding slides from where it is: a step quickly, a leap in a
+                                        * longer swoop, and now and then (as uncertain as the layer is) a long one */
+        const float semis = fm_fabsf(12.0f * fm_log2f(hz / fm_maxf(v->hz_now, 1.0f)));
+        float t = fm_clampf(c->glide, 0.0f, 1.0f) * (0.05f + 0.035f * semis);
+        if (rnd01() < fm_clampf(c->uncert, 0.0f, 1.0f) * 0.3f)
+            t *= 3.0f;
+        v->glide_k = 1.0f - fm_exp2f(-(float)COEF_N / (fm_maxf(t, 0.005f) * GT_SR) * 1.4427f);
     }
+    v->hz_to = hz;
     v->busy = 1;
-    v->inc = (uint32_t)(fm_minf(hz, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
-    v->incm = (uint32_t)(fm_minf(hz * c->ratio, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
+    v->inc = (uint32_t)(fm_minf(v->hz_now, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
+    v->incm = (uint32_t)(fm_minf(v->hz_now * c->ratio, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
     hardness = fm_clampf(hardness, 0.0f, 1.0f);
     v->drive_hi = 0.5f + 0.5f * hardness;
-    v->pulse_left = (uint32_t)((0.003f + 0.012f * hardness) * GT_SR);   /* 3 .. 15 ms */
+    pulse = (uint32_t)((0.003f + 0.012f * hardness) * GT_SR);   /* a pluck: 3 .. 15 ms */
+    {                                  /* held: that share of the step */
+        const uint32_t held = (uint32_t)(fm_clampf(c->hold, 0.0f, 1.0f) * step_s * GT_SR);
+        v->pulse_left = held > pulse ? held : pulse;
+    }
     v->t_down = 0.06f * fm_exp2f(fm_clampf(decay01, 0.0f, 1.0f) * 5.381f);   /* 60 ms .. 2.5 s */
     fold01 = fm_clampf(fold01, 0.0f, 1.0f);
     v->fold_in = 0.55f + 9.45f * fold01 * fold01;   /* volts into the folder: under its first fold .. 10 V */
@@ -453,37 +496,112 @@ static void step(int l)
         return;
     }
     gt_skipped[l] = 0;
-    /* stepped: the note may move for good, one along the set (never the first step: it holds the root) */
+    /* stepped: the note may move for good, one along the set or the chord (never the first step: it holds the root) */
     if (p && rnd01() < u * 0.08f) {
+        const int top = c->style == GT_STYLE_ARP ? ARP_TONES - 1 : GT_DEGREES - 1;
         int d = (int)gt_deg[l][p] + ((rnd() & 1u) ? 1 : -1);
         if (d < 0)
             d = -d;
-        if (d > GT_DEGREES - 1)
-            d = 2 * (GT_DEGREES - 1) - d;
+        if (d > top)
+            d = 2 * top - d;
         gt_deg[l][p] = (uint8_t)d;
         gt_mutations++;
     }
-    if (p && rnd01() < u * 0.03f) {    /* or fall silent for good (never the first step) */
+    if (p && c->style != GT_STYLE_ARP && rnd01() < u * 0.03f) {   /* or fall silent for good (not the first step,
+                                                                     * nor an arpeggio's) */
         gt_on[l][p] = 0;
         gt_mutations++;
     }
     if (c->level > 0.0f)
-        strike(l, gt_deg[l][p], c->strike * ACCENT[p & 3] * (1.0f + u * 0.5f * rnd11()), c->fold + u * 0.35f * ly->walk_fold,
+        strike(l, c->style == GT_STYLE_ARP ? ARP_TONE[cur.minor ? 1 : 0][gt_deg[l][p] % ARP_TONES] : gt_deg[l][p],
+               c->strike * ACCENT[p & 3] * (1.0f + u * 0.5f * rnd11()), c->fold + u * 0.35f * ly->walk_fold,
                c->decay + u * 0.4f * ly->walk_decay);
 }
 
 /* ---- the render ---- */
+
+/* a tone (0..1) as a one-pole lowpass's pull: cutoff 150 Hz .. 13.5 kHz, exponential. Two in a row make it a
+ * gentle 12 dB an octave */
+static float tone_coef(float tone)
+{
+    const float fc = 150.0f * fm_exp2f(fm_clampf(tone, 0.0f, 1.0f) * 6.5f);
+    return 1.0f - fm_exp2f(-FM_TWO_PI * fc * (1.0f / GT_SR) * 1.4427f);
+}
+static float pad_lp1, pad_lp2;
+
+/* ---- the reverb: the lead's space. Two allpasses to diffuse what goes in, then four delay lines fed back through a
+ * Householder matrix (each line takes its own echo minus half the sum of all four), each darkened by a one-pole as
+ * it goes round, so the tail is warm, not metallic. Left is lines 0 and 2, right 1 and 3: the only stereo in the
+ * piece so far. About 3 s to fall 60 dB ---- */
+#define VD0 2203
+#define VD1 2591
+#define VD2 3001
+#define VD3 3517
+#define VA0 142
+#define VA1 379
+static float vbuf[VD0 + VD1 + VD2 + VD3 + VA0 + VA1] GT_POOL;
+static float *vl[4], *va[2];
+static const int VLEN[4] = {VD0, VD1, VD2, VD3}, VALEN[2] = {VA0, VA1};
+static int vi[4], vai[2];
+static float vg[4], vlp[4];
+#define VERB_RT60 3.0f
+#define VERB_DAMP 0.38f                /* the one-pole's pull: lower is darker */
+
+static void verb_init(void)
+{
+    int k, o = 0;
+    for (k = 0; k < VD0 + VD1 + VD2 + VD3 + VA0 + VA1; k++)
+        vbuf[k] = 0.0f;
+    for (k = 0; k < 4; k++) {
+        vl[k] = vbuf + o;
+        o += VLEN[k];
+        vi[k] = 0;
+        vlp[k] = 0.0f;
+        vg[k] = fm_exp2f(-3.0f * 3.3219f * (float)VLEN[k] / (VERB_RT60 * GT_SR));   /* 10^(-3 len / (rt60 sr)) */
+    }
+    for (k = 0; k < 2; k++) {
+        va[k] = vbuf + o;
+        o += VALEN[k];
+        vai[k] = 0;
+    }
+}
+
+static inline void verb(float in, float *l, float *r)
+{
+    float x = in, d[4], h;
+    int k;
+    for (k = 0; k < 2; k++) {          /* diffusion: allpass, 0.6 */
+        float z = va[k][vai[k]], w = x + 0.6f * z;
+        va[k][vai[k]] = fm_flush(w);
+        x = z - 0.6f * w;
+        if (++vai[k] >= VALEN[k])
+            vai[k] = 0;
+    }
+    for (k = 0; k < 4; k++) {
+        vlp[k] = fm_flush(vlp[k] + (vl[k][vi[k]] - vlp[k]) * VERB_DAMP);
+        d[k] = vlp[k];
+    }
+    h = 0.5f * (d[0] + d[1] + d[2] + d[3]);
+    for (k = 0; k < 4; k++) {
+        vl[k][vi[k]] = fm_flush(x + vg[k] * (d[k] - h));
+        if (++vi[k] >= VLEN[k])
+            vi[k] = 0;
+    }
+    *l = 0.5f * (d[0] + d[2]);
+    *r = 0.5f * (d[1] + d[3]);
+}
 #define BLK 64u
 
 static void block(int32_t *out, uint32_t k, float gain)
 {
     const float clk_inc = fm_clampf(cur.tempo, 0.05f, 20.0f) * (float)GT_TICKS * (1.0f / GT_SR);
-    float res[GT_LAYERS], index[GT_LAYERS], bloom[GT_LAYERS], lvl[GT_LAYERS];
+    float tone_a[GT_LAYERS], send[GT_LAYERS], res[GT_LAYERS], index[GT_LAYERS], bloom[GT_LAYERS], lvl[GT_LAYERS];
     float g0 = gain_now, dg = (gain - gain_now) / (float)k;
     const gt_pad_t *pc = &cur.pad;
     const float pad_lvl = fm_clampf(pc->level, 0.0f, 1.0f) * 0.25f;   /* three held notes: kept under the layers */
     const float pad_res = fm_clampf(pc->res, 0.0f, 0.95f);
     const float pad_k = (1.0f / GT_SR) / 0.4f;                   /* the gates follow the breath over 0.4 s */
+    const float pad_tone = tone_coef(pc->tone);
     float pad_drive[GT_PAD_VOICES], pad_index;
     uint32_t j;
     int i, l;
@@ -502,10 +620,12 @@ static void block(int32_t *out, uint32_t k, float gain)
         index[l] = fm_clampf(c->index, 0.0f, 10.0f);
         bloom[l] = fm_clampf(c->bloom, 0.0f, 1.0f) * 6.0f;   /* radians of index at full light */
         lvl[l] = fm_clampf(c->level, 0.0f, 1.0f);
+        tone_a[l] = tone_coef(c->tone);
+        send[l] = fm_clampf(c->verb, 0.0f, 1.0f) * lvl[l];
     }
 
     for (j = 0; j < k; j++) {
-        float mix = 0.0f;
+        float mix = 0.0f, wet = 0.0f;
         const int fresh = (j & (COEF_N - 1u)) == 0;
         /* the shared clock: a tick falls on its sample, and each layer steps on the ticks that are its own */
         if (cur.playing) {
@@ -528,8 +648,17 @@ static void block(int32_t *out, uint32_t k, float gain)
                 float drive;
                 if (!v->busy)
                     continue;
-                if (fresh)
+                if (fresh) {
+                    if (v->hz_now != v->hz_to) {   /* a lead gliding */
+                        v->hz_now += (v->hz_to - v->hz_now) * v->glide_k;
+                        if (fm_fabsf(v->hz_to - v->hz_now) < 0.01f)
+                            v->hz_now = v->hz_to;
+                        v->inc = (uint32_t)(fm_minf(v->hz_now, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
+                        v->incm = (uint32_t)(fm_minf(v->hz_now * cur.layer[l].ratio, 20000.0f) *
+                                             (4294967296.0f / GT_SR) + 0.5f);
+                    }
                     coefs(v, res[l]);
+                }
                 drive = v->pulse_left ? v->drive_hi : 0.0f;
                 if (v->pulse_left)
                     v->pulse_left--;
@@ -542,7 +671,10 @@ static void block(int32_t *out, uint32_t k, float gain)
                 if (!v->pulse_left && v->vac < 2e-4f && fm_fabsf(v->vo) < 1e-5f)
                     v->busy = 0;
             }
-            mix += sum * lvl[l];
+            ly->lp1 += (sum - ly->lp1) * tone_a[l];   /* its tone */
+            ly->lp2 = fm_flush(ly->lp2 + (ly->lp1 - ly->lp2) * tone_a[l]);
+            mix += ly->lp2 * lvl[l];
+            wet += ly->lp2 * send[l];
         }
         {
             float pad = 0.0f;
@@ -559,13 +691,18 @@ static void block(int32_t *out, uint32_t k, float gain)
                 if ((pc->level <= 0.0f || !cur.playing) && v->vac < 2e-4f && fm_fabsf(v->vo) < 1e-5f)
                     v->busy = 0;
             }
-            mix += pad * pad_lvl;
+            pad_lp1 += (pad - pad_lp1) * pad_tone;   /* its tone */
+            pad_lp2 = fm_flush(pad_lp2 + (pad_lp1 - pad_lp2) * pad_tone);
+            mix += pad_lp2 * pad_lvl;
         }
         {
-            float y = mix * g0 * 0.9f;
+            float wl, wr, yl, yr;
+            verb(wet, &wl, &wr);
+            yl = fm_tanhf((mix + wl) * g0 * 0.9f);   /* kept under full scale gently */
+            yr = fm_tanhf((mix + wr) * g0 * 0.9f);
             g0 += dg;
-            y = fm_tanhf(y);           /* the layers kept under full scale gently */
-            out[2 * j] = out[2 * j + 1] = (int32_t)(y * 8388607.0f);
+            out[2 * j] = (int32_t)(yl * 8388607.0f);
+            out[2 * j + 1] = (int32_t)(yr * 8388607.0f);
         }
     }
     for (l = 0; l < GT_LAYERS; l++) {

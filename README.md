@@ -13,7 +13,9 @@ FM pair after the 259's complex oscillator, the 259's wavefolder, then a model o
 its own pattern, which a Source of Uncertainty keeps changing. Every layer runs on one shared tempo, at a simple
 fraction of it (x1, x1/2, x1/4 ..), so they land on one grid; their lengths (8, 5 and 7 steps) never line up, so
 together they keep shifting. The keys steer every layer to a new root together;
-they don't play notes. Under them the pad holds an open chord on the root, the same voice held open, each note breathing
+they don't play notes. Each layer has a role built in, rather than more knobs: A the arpeggio (up and down the chord,
+round, mid), B the bass (root, fifth and octave, dark), C the lead (held notes, resonant, sliding between them, a leap
+a longer swoop, in a stereo reverb so it stands apart). Under them the pad holds an open chord on the root, the same voice held open, each note breathing
 slowly and out of step with the others so it swells and settles but never drops out. The screen shows a lamp for each
 layer and the pad, and the edited layer's pattern (or the pad's three notes).
 

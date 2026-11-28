@@ -6,7 +6,13 @@ their lengths differ, so together they keep shifting.
 Each voice is an FM pair (two sine waves, one bending the
 other's pitch), then a model of the Buchla 259's wavefolder, then a model of the Buchla 292 low pass gate. Each
 strike lights the gate's vactrol; it opens loudness and brightness together, then lets them fall back with a soft,
-uneven decay. Under them, the pad holds an open chord on the root: three notes of the same voice, the gates held open and breathing
+uneven decay. Each layer has a role built in:
+- **A, the arpeggio**: up and down through the chord (root, third, fifth, octave), round, in the middle.
+- **B, the bass**: root, fifth and octave, dark and warm, its notes held a little.
+- **C, the lead**: held notes, resonant and brighter, sliding from note to note (a small step quickly, a leap in a
+  longer swoop; UNCERT now and then stretches one into a long sweep), in a stereo reverb so it stands apart.
+
+Under them, the pad holds an open chord on the root: three notes of the same voice, the gates held open and breathing
 slowly, each out of step with the others, so it swells and settles but never drops out. It follows the keys, gliding to
 the new chord.
 
