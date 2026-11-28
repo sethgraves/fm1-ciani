@@ -9,8 +9,11 @@ strike lights the gate's vactrol; it opens loudness and brightness together, the
 uneven decay. Each layer has a role built in:
 - **A, the arpeggio**: up and down through the chord (root, third, fifth, octave), round, in the middle.
 - **B, the bass**: root, fifth and octave, dark and warm, its notes held a little.
-- **C, the lead**: held notes, resonant and brighter, sliding from note to note (a small step quickly, a leap in a
-  longer swoop; UNCERT now and then stretches one into a long sweep), in a stereo reverb so it stands apart.
+- **C, the lead**, after a space Moog: two sawtooth oscillators a hair apart into a four-pole ladder filter that opens
+  on each note and settles. Held notes, sliding from note to note (a small step quickly, a leap in a longer swoop;
+  UNCERT now and then stretches one into a long sweep), a slow vibrato coming in on held notes, in a stereo reverb
+  so it stands apart. On the lead, RATIO tunes the second saw (1.00 unison, 1.50 a fifth, 2.00 an octave), INDEX
+  sets how far the filter opens on each note, FOLD is the drive into the filter, and RES its resonance.
 
 The timbre moves on its own: each layer has three slow LFOs, at unrelated speeds, sweeping its fold and FM depth
 inside the notes, so the layers swell, bite and soften at different times. FOLD and INDEX set where they sweep from.

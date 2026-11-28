@@ -57,6 +57,11 @@ typedef struct {
     float verb;                        /* 0..1: how much of it goes to the reverb (the lead's space) */
     float lfo_fold;                    /* 0..1: how far its slow LFOs sweep the fold, either way */
     float lfo_index;                   /* 0..1: how far they sweep the FM depth, as a share of it, either way */
+    uint8_t moog;                      /* 1: not the Buchla voice but a lead after a Moog: two saws, slightly apart,
+                                        * into a four-pole ladder lowpass. Its knobs then mean: RATIO the second
+                                        * saw's interval, INDEX how far the filter opens on a note, FOLD the drive
+                                        * into the filter, RES its resonance. The LFOs sweep the drive and the
+                                        * filter's opening; a vibrato comes in on held notes */
     uint8_t style;                     /* GT_STYLE_*: how a new pattern is made */
     uint8_t length;                    /* steps in the pattern, 1..16 */
     uint8_t reseed;                    /* a count: when it changes, a new pattern */

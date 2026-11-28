@@ -14,8 +14,9 @@ its own pattern, which a Source of Uncertainty keeps changing. Every layer runs 
 fraction of it (x1, x1/2, x1/4 ..), so they land on one grid; their lengths (8, 5 and 7 steps) never line up, so
 together they keep shifting. The keys steer every layer to a new root together;
 they don't play notes. Each layer has a role built in, rather than more knobs: A the arpeggio (up and down the chord,
-round, mid), B the bass (root, fifth and octave, dark), C the lead (held notes, resonant, sliding between them, a leap
-a longer swoop, in a stereo reverb so it stands apart). Each layer's timbre moves: three slow LFOs a layer, at unrelated speeds, sweep the fold and the FM depth inside its
+round, mid), B the bass (root, fifth and octave, dark), C the lead, after a space Moog (two saws a hair apart into a
+four-pole ladder filter that opens on each note, held, sliding between notes, a vibrato coming in on held notes, in a
+stereo reverb so it stands apart; on it RATIO is the second saw's interval, INDEX the filter's opening, FOLD its drive). Each layer's timbre moves: three slow LFOs a layer, at unrelated speeds, sweep the fold and the FM depth inside its
 notes, as a Buchla patch would. Under them the pad holds an open chord on the root, the same voice held open, each note breathing
 as a drone (root and fifth held, the top note breathing), with its own slow LFOs and a little of the lead's reverb. The screen shows a lamp for each
 layer and the pad, and the edited layer's pattern (or the pad's three notes).

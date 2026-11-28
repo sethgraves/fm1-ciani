@@ -27,7 +27,7 @@
 #include "gate.h"
 
 /* --------------------------------------------------------------- settings --- */
-#define SET_MAGIC 0x4349410Bu            /* "CIA" 11: new defaults, so an older save makes way for them */
+#define SET_MAGIC 0x4349410Cu            /* "CIA" 12: new defaults, so an older save makes way for them */
 #define ROOT_LO 33                       /* A1 */
 #define ROOT_HI 81                       /* A5 */
 typedef struct {
@@ -86,18 +86,20 @@ static const char *const SPEED_TEXT[] = {"1/4", "1/3", "1/2", "2/3", "1", "3/2",
  * colour, whether it slides between notes, and how much of it goes to the reverb.
  *   A  the arpeggio: up and down the chord, quick and round, the middle
  *   B  the bass: root, fifth and octave, dark and warm, held a little
- *   C  the lead: a line, held notes, resonant and brighter, sliding between notes (a leap a longer swoop), in the
- *      reverb so it stands apart
+ *   C  the lead, after a space Moog: two saws a hair apart into a ladder filter that opens on each note, held,
+ *      sliding between notes (a leap a longer swoop), a vibrato coming in on held notes, in the reverb so it
+ *      stands apart. On it RATIO is the second saw's interval, INDEX the filter's opening, FOLD its drive
  * and each with its slow LFOs sweeping the fold and the FM depth: the lead and the arpeggio deepest, the bass gently */
 typedef struct {
     uint8_t style;
     float hold, tone, glide, verb;
     float lfo_fold, lfo_index;           /* how far its slow LFOs sweep the fold and the FM depth */
+    uint8_t moog;                        /* the lead's own voice: saws into a ladder (gate.h) */
 } role_t;
 static const role_t ROLE[GT_LAYERS] = {
-    {GT_STYLE_ARP, 0.10f, 0.55f, 0.0f, 0.0f, 0.28f, 0.6f},
-    {GT_STYLE_ANCHOR, 0.35f, 0.30f, 0.0f, 0.0f, 0.12f, 0.4f},
-    {GT_STYLE_LINE, 0.85f, 0.70f, 0.45f, 0.55f, 0.35f, 0.5f},
+    {GT_STYLE_ARP, 0.10f, 0.55f, 0.0f, 0.0f, 0.28f, 0.6f, 0},
+    {GT_STYLE_ANCHOR, 0.35f, 0.30f, 0.0f, 0.0f, 0.12f, 0.4f, 0},
+    {GT_STYLE_LINE, 0.85f, 0.70f, 0.30f, 0.55f, 0.15f, 0.35f, 1},
 };
 #define PAD_TONE 0.62f                   /* the pad open enough that its upper harmonics carry it through */
 #define PAD_LFO_FOLD 0.25f               /* its slow LFOs on the fold and the FM depth */
@@ -112,7 +114,7 @@ static const role_t ROLE[GT_LAYERS] = {
 static const layer_set_t LAYER_DEFAULT[GT_LAYERS] = {
     {0, 6, 45, 50, 2, 16, 18, 0, 8, 10, 30, 70, {0}, {0}},
     {-12, 2, 65, 80, 2, 10, 8, 0, 5, 0, 15, 90, {0}, {0}},
-    {12, 2, 55, 75, 2, 25, 22, 45, 7, 30, 40, 38, {0}, {0}},
+    {12, 2, 55, 75, 2, 45, 15, 35, 7, 30, 40, 38, {0}, {0}},
 };
 
 /* the pad to start from: an octave under the root, an open chord, a slow breath, warm and present under the layers */
@@ -188,6 +190,7 @@ static void voice_update(void)
         c->verb = ROLE[l].verb;
         c->lfo_fold = ROLE[l].lfo_fold;
         c->lfo_index = ROLE[l].lfo_index;
+        c->moog = ROLE[l].moog;
     }
     {
         const pad_set_t *pd = &set.pad;

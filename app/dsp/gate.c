@@ -42,6 +42,8 @@ static float sint[TN + 1] GT_POOL;
 #define LOG2_IF_MIN (-16.6096f)        /* log2(10 uA) */
 #define LOG2_IF_SPAN (11.9658f)        /* log2(40 mA / 10 uA) */
 #define COEF_N 8u                      /* samples between the gate's coefficients */
+#define MOOG_DETUNE 1.0040f            /* the Moog lead's second saw, about 7 cents sharp: the slow beating that
+                                        * makes two oscillators sound like one wide one */
 
 /* ---- the 259's folding cells (Esqueda et al. eqs 13-18): above its threshold g a cell gives a x - b sgn(x),
  * else 0; the sum is k1 V1 + .. + k5 V5 + 5 x. Here in the order of their thresholds (the paper's 1, 4, 2, 5, 3),
@@ -77,6 +79,9 @@ typedef struct {
     float hz_now, hz_to;               /* its pitch, and where it is sliding (the same unless a lead slides) */
     float glide_k;                     /* how far it slides each COEF_N samples */
     float fold01;                      /* this note's fold, 0..1, before the LFOs */
+    float lad[4];                      /* the Moog lead's ladder: four one-poles */
+    float lad_a;                       /* its pull, set every COEF_N samples from the light */
+    uint32_t vib, age;                 /* its vibrato's phase, and samples since the note was struck */
     uint8_t busy;
 } voice_t;
 
@@ -403,6 +408,37 @@ static inline float voice_out(voice_t *v, float index)
     return v->vo;
 }
 
+/* the Moog lead's next sample: two saws (polyBLEP, so they don't alias), the second at the ratio and a hair sharp,
+ * into a four-pole ladder (Stilson and Smith's, the feedback through tanh so it saturates warmly instead of
+ * squealing), then loudness from the vactrol's light, as the Buchla gate would */
+static inline float blep(float t, float dt)
+{
+    if (t < dt) {
+        t /= dt;
+        return t + t - t * t - 1.0f;
+    }
+    if (t > 1.0f - dt) {
+        t = (t - 1.0f) / dt;
+        return t * t + t + t + 1.0f;
+    }
+    return 0.0f;
+}
+static inline float moog_out(voice_t *v, float drive, float k)
+{
+    const float s2 = 1.0f / 4294967296.0f;
+    const float t1 = (float)v->ph * s2, d1 = (float)v->inc * s2, t2 = (float)v->phm * s2, d2 = (float)v->incm * s2;
+    float x = 0.5f * ((2.0f * t1 - 1.0f - blep(t1, d1)) + (2.0f * t2 - 1.0f - blep(t2, d2))), a = v->lad_a;
+    v->ph += v->inc;
+    v->phm += v->incm;
+    x = fm_tanhf(drive * x - k * v->lad[3]);
+    v->lad[0] += (x - v->lad[0]) * a;
+    v->lad[1] += (v->lad[0] - v->lad[1]) * a;
+    v->lad[2] += (v->lad[1] - v->lad[2]) * a;
+    v->lad[3] = fm_flush(v->lad[3] + (v->lad[2] - v->lad[3]) * a);
+    v->vo = v->lad[3] * (1.5f + 0.75f * k) * v->vac;   /* the resonance's loss made up; the light is the loudness */
+    return v->vo;
+}
+
 /* ---- the pad: once a block, where each note should be; its gates, every COEF_N samples ---- */
 static void pad_block(uint32_t k)
 {
@@ -452,6 +488,7 @@ static void strike(int l, int degree, float hardness, float fold01, float decay0
     for (i = 0; i < NV; i++)
         own += ly->v[i].busy;
     const int mono = c->glide > 0.01f;   /* a lead: one voice, gliding */
+    int was_busy;
     const float step_s = (float)(c->ticks ? c->ticks : GT_TICKS) / ((float)GT_TICKS * fm_clampf(cur.tempo, 0.05f, 20.0f));
     uint32_t pulse;
     for (i = 0; i < NV; i++) {         /* the darkest voice: an idle one, else the one nearest done */
@@ -464,6 +501,7 @@ static void strike(int l, int degree, float hardness, float fold01, float decay0
     if (mono)
         pick = 0;
     v = &ly->v[pick];
+    was_busy = v->busy;
     if (!v->busy) {                    /* a fresh voice starts clean, at its pitch */
         v->vx = v->vo = v->u1 = v->fold_x1 = 0.0f;
         v->vac = 0.0f;
@@ -480,8 +518,12 @@ static void strike(int l, int degree, float hardness, float fold01, float decay0
     }
     v->hz_to = hz;
     v->busy = 1;
+    v->age = 0;
+    if (!was_busy)
+        v->lad[0] = v->lad[1] = v->lad[2] = v->lad[3] = 0.0f;
     v->inc = (uint32_t)(fm_minf(v->hz_now, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
-    v->incm = (uint32_t)(fm_minf(v->hz_now * c->ratio, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
+    v->incm = (uint32_t)(fm_minf(v->hz_now * c->ratio * (c->moog ? MOOG_DETUNE : 1.0f), 20000.0f) *
+                         (4294967296.0f / GT_SR) + 0.5f);
     hardness = fm_clampf(hardness, 0.0f, 1.0f);
     v->drive_hi = 0.5f + 0.5f * hardness;
     pulse = (uint32_t)((0.003f + 0.012f * hardness) * GT_SR);   /* a pluck: 3 .. 15 ms */
@@ -628,6 +670,7 @@ static inline void verb(float in, float *l, float *r)
 static void block(int32_t *out, uint32_t k, float gain)
 {
     const float clk_inc = fm_clampf(cur.tempo, 0.05f, 20.0f) * (float)GT_TICKS * (1.0f / GT_SR);
+    float moog_open[GT_LAYERS], moog_drive[GT_LAYERS], moog_k[GT_LAYERS];
     float tone_a[GT_LAYERS], send[GT_LAYERS], res[GT_LAYERS], index[GT_LAYERS], bloom[GT_LAYERS], lvl[GT_LAYERS];
     float g0 = gain_now, dg = (gain - gain_now) / (float)k;
     const gt_pad_t *pc = &cur.pad;
@@ -657,7 +700,7 @@ static void block(int32_t *out, uint32_t k, float gain)
         index[l] = fm_clampf(c->index, 0.0f, 10.0f);
         bloom[l] = fm_clampf(c->bloom, 0.0f, 1.0f) * 6.0f;   /* radians of index at full light */
         lvl[l] = fm_clampf(c->level, 0.0f, 1.0f);
-        tone_a[l] = tone_coef(c->tone);
+        tone_a[l] = tone_coef(c->moog ? 0.92f : c->tone);   /* the Moog lead's ladder is its tone */
         {                              /* the timbre's LFOs: the fold of every note sounding, the FM depth */
             layer_t *ly = &L[l];
             const float mf = lfo_fold_mix(ly->lfo) * fm_clampf(c->lfo_fold, 0.0f, 1.0f);
@@ -666,6 +709,11 @@ static void block(int32_t *out, uint32_t k, float gain)
             for (i = 0; i < NV; i++)
                 if (ly->v[i].busy)
                     ly->v[i].fold_in = fold_volts(ly->v[i].fold01 + mf);
+            /* the Moog lead: INDEX (0..10) how far the filter opens, the LFOs sweeping it; FOLD the drive, the
+             * LFOs sweeping that too; RES the ladder's resonance (4 would ring on its own: kept well under) */
+            moog_open[l] = fm_clampf(index[l] * 0.16f, 0.0f, 0.6f);
+            moog_drive[l] = 1.0f + 3.0f * fm_clampf(c->fold + mf, 0.0f, 1.0f);
+            moog_k[l] = 2.6f * res[l];
             lfo_step(ly->lfo, LFO_HZ[l], k);
         }
         send[l] = fm_clampf(c->verb, 0.0f, 1.0f) * lvl[l];
@@ -696,12 +744,24 @@ static void block(int32_t *out, uint32_t k, float gain)
                 if (!v->busy)
                     continue;
                 if (fresh) {
+                    const gt_layer_t *c = &cur.layer[l];
                     if (v->hz_now != v->hz_to) {   /* a lead gliding */
                         v->hz_now += (v->hz_to - v->hz_now) * v->glide_k;
                         if (fm_fabsf(v->hz_to - v->hz_now) < 0.01f)
                             v->hz_now = v->hz_to;
-                        v->inc = (uint32_t)(fm_minf(v->hz_now, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
-                        v->incm = (uint32_t)(fm_minf(v->hz_now * cur.layer[l].ratio, 20000.0f) *
+                    }
+                    if (c->moog || v->hz_now != v->hz_to) {
+                        float hz = v->hz_now;
+                        if (c->moog) {     /* a vibrato fading in after the first 0.3 s of a note, 5.2 Hz, 10 cents */
+                            const float in = fm_clampf(((float)v->age * (1.0f / GT_SR) - 0.3f) * 2.0f, 0.0f, 1.0f);
+                            hz *= 1.0f + 0.0058f * in * sine_at(v->vib);
+                            v->vib += (uint32_t)(5.2f * (float)COEF_N * (4294967296.0f / GT_SR));
+                            v->age += COEF_N;
+                            /* the ladder opens with the light: from its tone up as far as INDEX takes it */
+                            v->lad_a = tone_coef(fm_clampf(c->tone * 0.55f + moog_open[l] * v->vac, 0.0f, 0.97f));
+                        }
+                        v->inc = (uint32_t)(fm_minf(hz, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
+                        v->incm = (uint32_t)(fm_minf(hz * c->ratio * (c->moog ? MOOG_DETUNE : 1.0f), 20000.0f) *
                                              (4294967296.0f / GT_SR) + 0.5f);
                     }
                     coefs(v, res[l]);
@@ -711,7 +771,10 @@ static void block(int32_t *out, uint32_t k, float gain)
                     v->pulse_left--;
                 v->vac += (drive - v->vac) * (drive > v->vac ? v->k_up : v->k_down);
 
-                voice_out(v, index[l] + bloom[l] * v->vac);   /* the strike's light pushes the index (bloom) */
+                if (cur.layer[l].moog)
+                    moog_out(v, moog_drive[l], moog_k[l]);
+                else
+                    voice_out(v, index[l] + bloom[l] * v->vac);   /* the strike's light pushes the index (bloom) */
                 sum += v->vo;
 
                 /* done: dark, quiet and not being struck. It rests until the next strike */
