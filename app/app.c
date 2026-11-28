@@ -26,7 +26,7 @@
 #include "gate.h"
 
 /* --------------------------------------------------------------- settings --- */
-#define SET_MAGIC 0x43494138u            /* "CIA8" */
+#define SET_MAGIC 0x43494139u            /* "CIA9": new defaults, so an older save makes way for them */
 #define ROOT_LO 33                       /* A1 */
 #define ROOT_HI 81                       /* A5 */
 typedef struct {
