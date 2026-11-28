@@ -1,8 +1,8 @@
 # CIANI's pad in the host simulator: app/build/host/ciani_host app/tests/pad.txt OUTDIR
 wait 600
-expect pad_level 70
+expect pad_level 85
 expect voicing 2
-expect swell 12
+expect swell 16
 # everything together
 wav pad-with-layers.wav
 wait 24000
@@ -16,7 +16,7 @@ turn K4 -50
 turn ALGO 1
 turn K4 -50
 turn ALGO 1
-expect pad_level 70
+expect pad_level 85
 wav pad-alone.wav
 wait 24000
 shot pad-page3.png
@@ -37,7 +37,7 @@ turn K1 1
 expect voicing 3
 turn SELECT -2
 turn K2 -6
-expect swell 6
+expect swell 10
 turn K4 15
 wav pad-close-bright.wav
 wait 14000

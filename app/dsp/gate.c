@@ -413,12 +413,16 @@ static void strike(int l, int degree, float hardness, float fold01, float decay0
     hardness = fm_clampf(hardness, 0.0f, 1.0f);
     v->drive_hi = 0.5f + 0.5f * hardness;
     v->pulse_left = (uint32_t)((0.003f + 0.012f * hardness) * GT_SR);   /* 3 .. 15 ms */
-    v->t_down = 0.06f * fm_exp2f(fm_clampf(decay01, 0.0f, 1.0f) * 4.059f);   /* 60 ms .. 1 s */
+    v->t_down = 0.06f * fm_exp2f(fm_clampf(decay01, 0.0f, 1.0f) * 5.381f);   /* 60 ms .. 2.5 s */
     fold01 = fm_clampf(fold01, 0.0f, 1.0f);
     v->fold_in = 0.55f + 9.45f * fold01 * fold01;   /* volts into the folder: under its first fold .. 10 V */
     coefs(v, fm_clampf(c->res, 0.0f, 0.95f));
     gt_strikes++;
 }
+
+/* accents: the first of each four steps full, the third medium, the others ghosts. An even tick is a machine; this
+ * is a groove */
+static const float ACCENT[4] = {1.0f, 0.55f, 0.8f, 0.55f};
 
 static void step(int l)
 {
@@ -464,7 +468,7 @@ static void step(int l)
         gt_mutations++;
     }
     if (c->level > 0.0f)
-        strike(l, gt_deg[l][p], c->strike * (1.0f + u * 0.5f * rnd11()), c->fold + u * 0.35f * ly->walk_fold,
+        strike(l, gt_deg[l][p], c->strike * ACCENT[p & 3] * (1.0f + u * 0.5f * rnd11()), c->fold + u * 0.35f * ly->walk_fold,
                c->decay + u * 0.4f * ly->walk_decay);
 }
 

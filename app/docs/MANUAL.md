@@ -26,8 +26,9 @@ The keys steer rather than play: press one and every layer moves to that key tog
 Page 1
 - **PITCH**: the layer's pitch from the root, two octaves either way.
 - **SPEED**: the layer's steps against the tempo: 1/4, 1/3, 1/2, 2/3, 1, 3/2, 2, 3 or 4 a beat.
-- **STRIKE**: how hard each note hits. Harder is louder and lights the vactrol longer.
-- **DECAY**: how slowly the vactrol goes dark. Low is short and dry; high is long and bouncy.
+- **STRIKE**: how hard each note hits. Harder is louder and lights the vactrol longer. The first of each four steps
+  hits full, the third a little less, the others softer, for a groove.
+- **DECAY**: how slowly the vactrol goes dark, 60 ms to 2.5 s. Low is short and dry; high is long and blurred.
 
 Page 2
 - **RATIO**: the modulator's pitch over the carrier's. Whole and half numbers (1.00, 1.50, 2.00) stay in tune; the

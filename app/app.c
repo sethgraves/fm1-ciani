@@ -81,17 +81,17 @@ static const uint8_t SPEED_TICKS[] = {48, 36, 24, 18, 12, 8, 6, 4, 3};
 static const char *const SPEED_TEXT[] = {"1/4", "1/3", "1/2", "2/3", "1", "3/2", "2", "3", "4"};
 #define N_SPEEDS ((int32_t)(sizeof SPEED_TICKS / sizeof SPEED_TICKS[0]))
 
-/* the three layers to start from, on one tempo: A in the middle on the beat; B low, at a quarter of it, long and
- * unchanging, the anchor; C high, at half, sparse and bell-like, the one that wanders. Their lengths (8, 5, 7) never
- * line up, so together they keep shifting, but always on one grid */
+/* the three layers to start from, on one slow tempo, low, long and round: A on the beat, soft FM and long tails;
+ * B low at half speed, the anchor; C an octave up at half speed, quiet, a shimmer (1.50) rather than a clang. Their
+ * lengths (8, 5, 7) never line up, so together they keep shifting, but always on one grid */
 static const layer_set_t LAYER_DEFAULT[GT_LAYERS] = {
-    {0, 4, 60, 40, 2, 30, 30, 0, 8, 15, 40, 100, {0}, {0}},
-    {-12, 0, 70, 75, 2, 20, 15, 0, 5, 0, 20, 80, {0}, {0}},
-    {12, 2, 55, 30, 9, 25, 40, 0, 7, 25, 60, 85, {0}, {0}},
+    {0, 4, 55, 70, 2, 20, 15, 0, 8, 10, 50, 85, {0}, {0}},
+    {-12, 2, 65, 82, 2, 14, 5, 0, 5, 0, 25, 90, {0}, {0}},
+    {12, 2, 45, 62, 5, 22, 20, 0, 7, 20, 70, 55, {0}, {0}},
 };
 
-/* the pad to start from: an octave under the root, an open chord, a slow breath, warm and quiet under the layers */
-static const pad_set_t PAD_DEFAULT = {-12, 12, 50, 45, 2, 15, 10, 0, GT_VOICING_OPEN, 30, 70, 0};
+/* the pad to start from: an octave under the root, an open chord, a slow breath, warm and present under the layers */
+static const pad_set_t PAD_DEFAULT = {-12, 16, 45, 40, 2, 10, 5, 0, GT_VOICING_OPEN, 30, 85, 0};
 static const char *const VOICING_TEXT[GT_VOICINGS] = {"OCTAVES", "FIFTH", "OPEN", "CLOSE"};
 
 static void settings_defaults(void)
@@ -100,7 +100,7 @@ static void settings_defaults(void)
     set.magic = SET_MAGIC;
     set.root = 57;                       /* A3 */
     set.playing = 1;
-    set.tempo = 40;
+    set.tempo = 24;
     set.minor = 1;
     for (l = 0; l < GT_LAYERS; l++)
         set.ly[l] = LAYER_DEFAULT[l];
