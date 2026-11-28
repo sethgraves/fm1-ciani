@@ -76,12 +76,14 @@ typedef struct {
     float fold_x1;                     /* the folder's last input */
     float hz_now, hz_to;               /* its pitch, and where it is sliding (the same unless a lead slides) */
     float glide_k;                     /* how far it slides each COEF_N samples */
+    float fold01;                      /* this note's fold, 0..1, before the LFOs */
     uint8_t busy;
 } voice_t;
 
 /* ---- a layer ---- */
 typedef struct {
     voice_t v[NV];
+    uint32_t lfo[3];                   /* the slow LFOs' phases, 2^32 a cycle */
     float lp1, lp2;                    /* its tone: two one-pole lowpasses after its voices */
     float walk_fold, walk_decay;       /* the smooth random walks, -1..1 */
     uint8_t seed_seen;
@@ -310,6 +312,37 @@ static inline float sine_at(uint32_t p)
     return sint[ix] + (sint[ix + 1] - sint[ix]) * f;
 }
 
+/* ---- the timbre's LFOs: three a layer and three on the pad, in Hz. Unrelated speeds (about 6 to 60 s a cycle), so
+ * together they never quite repeat, and each layer's apart from the others' so they swell at different times ---- */
+static const float LFO_HZ[GT_LAYERS + 1][3] = {
+    {0.090f, 0.037f, 0.170f},          /* A */
+    {0.050f, 0.023f, 0.080f},          /* B */
+    {0.070f, 0.031f, 0.130f},          /* C */
+    {0.040f, 0.017f, 0.061f},          /* the pad */
+};
+static uint32_t pad_lfo[3];
+
+/* the LFOs' blend for the fold (-1..1) and, from the same three in another mix, for the FM depth */
+static inline float lfo_fold_mix(const uint32_t *ph)
+{
+    return (sine_at(ph[0]) + 0.6f * sine_at(ph[1]) + 0.4f * sine_at(ph[2])) * (1.0f / 2.0f);
+}
+static inline float lfo_index_mix(const uint32_t *ph)
+{
+    return (0.5f * sine_at(ph[0] + 0x40000000u) + sine_at(ph[1] + 0x80000000u) + 0.5f * sine_at(ph[2])) * (1.0f / 2.0f);
+}
+static inline void lfo_step(uint32_t *ph, const float *hz, uint32_t k)
+{
+    int i;
+    for (i = 0; i < 3; i++)
+        ph[i] += (uint32_t)(hz[i] * (float)k * (4294967296.0f / GT_SR));
+}
+static inline float fold_volts(float f01)   /* volts into the folder: under its first fold .. 10 V */
+{
+    f01 = fm_clampf(f01, 0.0f, 1.0f);
+    return 0.55f + 9.45f * f01 * f01;
+}
+
 /* the gate's coefficients for this vactrol light, and its pulls up and down */
 static void coefs(voice_t *v, float res)
 {
@@ -392,8 +425,8 @@ static void pad_block(uint32_t k)
             pad_hz[i] += (hz - pad_hz[i]) * glide;
         v->inc = (uint32_t)(fm_minf(pad_hz[i], 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
         v->incm = (uint32_t)(fm_minf(pad_hz[i] * c->ratio, 20000.0f) * (4294967296.0f / GT_SR) + 0.5f);
-        f = fm_clampf(c->fold + u * 0.3f * pad_walk_fold, 0.0f, 1.0f);
-        v->fold_in = 0.55f + 9.45f * f * f;
+        f = c->fold + u * 0.3f * pad_walk_fold + fm_clampf(c->lfo_fold, 0.0f, 1.0f) * lfo_fold_mix(pad_lfo);
+        v->fold_in = fold_volts(f);
         if (c->level > 0.0f && cur.playing && !v->busy) {
             v->vx = v->vo = v->u1 = v->fold_x1 = 0.0f;
             v->vac = 0.0f;
@@ -457,8 +490,8 @@ static void strike(int l, int degree, float hardness, float fold01, float decay0
         v->pulse_left = held > pulse ? held : pulse;
     }
     v->t_down = 0.06f * fm_exp2f(fm_clampf(decay01, 0.0f, 1.0f) * 5.381f);   /* 60 ms .. 2.5 s */
-    fold01 = fm_clampf(fold01, 0.0f, 1.0f);
-    v->fold_in = 0.55f + 9.45f * fold01 * fold01;   /* volts into the folder: under its first fold .. 10 V */
+    v->fold01 = fm_clampf(fold01, 0.0f, 1.0f);
+    v->fold_in = fold_volts(v->fold01 + c->lfo_fold * lfo_fold_mix(ly->lfo));
     coefs(v, fm_clampf(c->res, 0.0f, 0.95f));
     gt_strikes++;
 }
@@ -598,7 +631,8 @@ static void block(int32_t *out, uint32_t k, float gain)
     float tone_a[GT_LAYERS], send[GT_LAYERS], res[GT_LAYERS], index[GT_LAYERS], bloom[GT_LAYERS], lvl[GT_LAYERS];
     float g0 = gain_now, dg = (gain - gain_now) / (float)k;
     const gt_pad_t *pc = &cur.pad;
-    const float pad_lvl = fm_clampf(pc->level, 0.0f, 1.0f) * 0.25f;   /* three held notes: kept under the layers */
+    const float pad_lvl = fm_clampf(pc->level, 0.0f, 1.0f) * 0.5f;    /* three held notes: the floor, heard through */
+    const float pad_send = fm_clampf(pc->verb, 0.0f, 1.0f) * pad_lvl;
     const float pad_res = fm_clampf(pc->res, 0.0f, 0.95f);
     const float pad_k = (1.0f / GT_SR) / 0.4f;                   /* the gates follow the breath over 0.4 s */
     const float pad_tone = tone_coef(pc->tone);
@@ -607,9 +641,12 @@ static void block(int32_t *out, uint32_t k, float gain)
     int i, l;
 
     pad_block(k);
-    pad_index = fm_clampf(pc->index * (1.0f + fm_clampf(pc->uncert, 0.0f, 1.0f) * 0.5f * pad_walk_index), 0.0f, 10.0f);
-    for (i = 0; i < GT_PAD_VOICES; i++) {   /* the root holds; the other two breathe, half a breath apart */
-        const float br = i ? fm_clampf(pc->breath, 0.0f, 1.0f) : 0.0f, op = 0.2f + 0.65f * fm_clampf(pc->bright, 0.0f, 1.0f);
+    pad_index = fm_clampf(pc->index * (1.0f + fm_clampf(pc->uncert, 0.0f, 1.0f) * 0.5f * pad_walk_index +
+                                       fm_clampf(pc->lfo_index, 0.0f, 1.0f) * lfo_index_mix(pad_lfo)),
+                          0.0f, 10.0f);
+    lfo_step(pad_lfo, LFO_HZ[GT_LAYERS], k);
+    for (i = 0; i < GT_PAD_VOICES; i++) {   /* the root and fifth hold, a drone; the top note breathes */
+        const float br = i == GT_PAD_VOICES - 1 ? fm_clampf(pc->breath, 0.0f, 1.0f) : 0.0f, op = 0.2f + 0.65f * fm_clampf(pc->bright, 0.0f, 1.0f);
         const float s = sine_at(pad_breath + (uint32_t)i * 2147483648u);
         pad_drive[i] = pc->level > 0.0f && cur.playing ? op * (1.0f - br * 0.5f * (1.0f + s)) : 0.0f;
     }
@@ -621,6 +658,16 @@ static void block(int32_t *out, uint32_t k, float gain)
         bloom[l] = fm_clampf(c->bloom, 0.0f, 1.0f) * 6.0f;   /* radians of index at full light */
         lvl[l] = fm_clampf(c->level, 0.0f, 1.0f);
         tone_a[l] = tone_coef(c->tone);
+        {                              /* the timbre's LFOs: the fold of every note sounding, the FM depth */
+            layer_t *ly = &L[l];
+            const float mf = lfo_fold_mix(ly->lfo) * fm_clampf(c->lfo_fold, 0.0f, 1.0f);
+            index[l] = fm_clampf(index[l] * (1.0f + fm_clampf(c->lfo_index, 0.0f, 1.0f) * lfo_index_mix(ly->lfo)),
+                                 0.0f, 10.0f);
+            for (i = 0; i < NV; i++)
+                if (ly->v[i].busy)
+                    ly->v[i].fold_in = fold_volts(ly->v[i].fold01 + mf);
+            lfo_step(ly->lfo, LFO_HZ[l], k);
+        }
         send[l] = fm_clampf(c->verb, 0.0f, 1.0f) * lvl[l];
     }
 
@@ -694,6 +741,7 @@ static void block(int32_t *out, uint32_t k, float gain)
             pad_lp1 += (pad - pad_lp1) * pad_tone;   /* its tone */
             pad_lp2 = fm_flush(pad_lp2 + (pad_lp1 - pad_lp2) * pad_tone);
             mix += pad_lp2 * pad_lvl;
+            wet += pad_lp2 * pad_send;
         }
         {
             float wl, wr, yl, yr;

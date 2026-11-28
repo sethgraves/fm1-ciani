@@ -27,7 +27,7 @@
 #include "gate.h"
 
 /* --------------------------------------------------------------- settings --- */
-#define SET_MAGIC 0x4349410Au            /* "CIA" 10: new defaults, so an older save makes way for them */
+#define SET_MAGIC 0x4349410Bu            /* "CIA" 11: new defaults, so an older save makes way for them */
 #define ROOT_LO 33                       /* A1 */
 #define ROOT_HI 81                       /* A5 */
 typedef struct {
@@ -87,29 +87,36 @@ static const char *const SPEED_TEXT[] = {"1/4", "1/3", "1/2", "2/3", "1", "3/2",
  *   A  the arpeggio: up and down the chord, quick and round, the middle
  *   B  the bass: root, fifth and octave, dark and warm, held a little
  *   C  the lead: a line, held notes, resonant and brighter, sliding between notes (a leap a longer swoop), in the
- *      reverb so it stands apart */
+ *      reverb so it stands apart
+ * and each with its slow LFOs sweeping the fold and the FM depth: the lead and the arpeggio deepest, the bass gently */
 typedef struct {
     uint8_t style;
     float hold, tone, glide, verb;
+    float lfo_fold, lfo_index;           /* how far its slow LFOs sweep the fold and the FM depth */
 } role_t;
 static const role_t ROLE[GT_LAYERS] = {
-    {GT_STYLE_ARP, 0.10f, 0.55f, 0.0f, 0.0f},
-    {GT_STYLE_ANCHOR, 0.35f, 0.30f, 0.0f, 0.0f},
-    {GT_STYLE_LINE, 0.85f, 0.70f, 0.45f, 0.55f},
+    {GT_STYLE_ARP, 0.10f, 0.55f, 0.0f, 0.0f, 0.28f, 0.6f},
+    {GT_STYLE_ANCHOR, 0.35f, 0.30f, 0.0f, 0.0f, 0.12f, 0.4f},
+    {GT_STYLE_LINE, 0.85f, 0.70f, 0.45f, 0.55f, 0.35f, 0.5f},
 };
-#define PAD_TONE 0.40f                   /* the pad darker, under everything */
+#define PAD_TONE 0.62f                   /* the pad open enough that its upper harmonics carry it through */
+#define PAD_LFO_FOLD 0.25f               /* its slow LFOs on the fold and the FM depth */
+#define PAD_LFO_INDEX 0.5f
+#ifndef PAD_VERB
+#define PAD_VERB 0.30f                   /* how much of the pad goes to the reverb */
+#endif
 
 /* the three layers to start from, on one slow tempo: A the arpeggio at twice the tempo, soft FM, little tail; B the
  * bass at half, near-sine, long; C the lead an octave up at half, held and resonant (RES 45), a little fold for an
  * edge. Their lengths (8, 5, 7) never line up, so together they keep shifting, but always on one grid */
 static const layer_set_t LAYER_DEFAULT[GT_LAYERS] = {
-    {0, 6, 45, 50, 2, 12, 0, 0, 8, 10, 30, 70, {0}, {0}},
-    {-12, 2, 65, 80, 2, 6, 0, 0, 5, 0, 15, 90, {0}, {0}},
-    {12, 2, 55, 75, 2, 25, 15, 45, 7, 30, 40, 38, {0}, {0}},
+    {0, 6, 45, 50, 2, 16, 18, 0, 8, 10, 30, 70, {0}, {0}},
+    {-12, 2, 65, 80, 2, 10, 8, 0, 5, 0, 15, 90, {0}, {0}},
+    {12, 2, 55, 75, 2, 25, 22, 45, 7, 30, 40, 38, {0}, {0}},
 };
 
 /* the pad to start from: an octave under the root, an open chord, a slow breath, warm and present under the layers */
-static const pad_set_t PAD_DEFAULT = {-12, 16, 45, 40, 2, 10, 5, 0, GT_VOICING_OPEN, 30, 85, 0};
+static const pad_set_t PAD_DEFAULT = {-12, 16, 45, 40, 2, 16, 14, 0, GT_VOICING_OPEN, 30, 85, 0};
 static const char *const VOICING_TEXT[GT_VOICINGS] = {"OCTAVES", "FIFTH", "OPEN", "CLOSE"};
 
 static void settings_defaults(void)
@@ -179,6 +186,8 @@ static void voice_update(void)
         c->tone = ROLE[l].tone;
         c->glide = ROLE[l].glide;
         c->verb = ROLE[l].verb;
+        c->lfo_fold = ROLE[l].lfo_fold;
+        c->lfo_index = ROLE[l].lfo_index;
     }
     {
         const pad_set_t *pd = &set.pad;
@@ -196,6 +205,9 @@ static void voice_update(void)
         c->uncert = (float)pd->uncert * 0.01f;
         c->level = (float)pd->level * 0.01f;
         c->tone = PAD_TONE;
+        c->verb = PAD_VERB;
+        c->lfo_fold = PAD_LFO_FOLD;
+        c->lfo_index = PAD_LFO_INDEX;
     }
     st.tempo = (float)set.tempo * 0.1f;
     st.minor = set.minor;

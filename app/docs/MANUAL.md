@@ -12,6 +12,9 @@ uneven decay. Each layer has a role built in:
 - **C, the lead**: held notes, resonant and brighter, sliding from note to note (a small step quickly, a leap in a
   longer swoop; UNCERT now and then stretches one into a long sweep), in a stereo reverb so it stands apart.
 
+The timbre moves on its own: each layer has three slow LFOs, at unrelated speeds, sweeping its fold and FM depth
+inside the notes, so the layers swell, bite and soften at different times. FOLD and INDEX set where they sweep from.
+
 Under them, the pad holds an open chord on the root: three notes of the same voice, the gates held open and breathing
 slowly, each out of step with the others, so it swells and settles but never drops out. It follows the keys, gliding to
 the new chord.

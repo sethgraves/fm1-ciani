@@ -16,6 +16,10 @@
  * one grid however their lengths drift. The keys steer it: they move every layer's root at once, as one steered a Buchla sequence
  * rather than playing it.
  *
+ * The timbre moves: three slow LFOs a layer (and three on the pad), at unrelated speeds, sweep the fold and the FM
+ * depth continuously, inside notes too, as a Buchla patch would have them. Each layer at its own speeds, so they
+ * swell at different times.
+ *
  * The Source of Uncertainty (after Buchla's 265/266): one amount a layer, 0..1, drives three kinds of chance:
  *   stepped:      a played step may move its note for good, so the pattern slowly mutates
  *   smooth:       two slow random walks lean on each note's fold and decay
@@ -51,6 +55,8 @@ typedef struct {
     float glide;                       /* 0..1: 0 four voices, each note its own; above, one voice sliding note to note
                                         * (a lead): a small step a quick slide, a leap a longer swoop */
     float verb;                        /* 0..1: how much of it goes to the reverb (the lead's space) */
+    float lfo_fold;                    /* 0..1: how far its slow LFOs sweep the fold, either way */
+    float lfo_index;                   /* 0..1: how far they sweep the FM depth, as a share of it, either way */
     uint8_t style;                     /* GT_STYLE_*: how a new pattern is made */
     uint8_t length;                    /* steps in the pattern, 1..16 */
     uint8_t reseed;                    /* a count: when it changes, a new pattern */
@@ -63,8 +69,8 @@ enum { GT_STYLE_LINE, GT_STYLE_ARP, GT_STYLE_ANCHOR, GT_STYLES };
 
 #define GT_TICKS 12                    /* the shared clock's ticks a beat: x4 is 3 a step, x1/4 is 48 */
 
-/* the pad: three held notes, an open chord on the root. The root holds steady; the other two breathe slowly, out of
- * step with each other, so it swells and settles but never drops out. The same voice as the layers (FM pair, folder, gate), held open */
+/* the pad: three held notes, an open chord on the root, the floor under everything. The root and fifth hold steady,
+ * a drone; only the top note breathes, slowly, so it moves but never drops out. The same voice as the layers (FM pair, folder, gate), held open */
 #define GT_PAD_VOICES 3
 enum { GT_VOICING_ROOT, GT_VOICING_FIFTH, GT_VOICING_OPEN, GT_VOICING_CLOSE, GT_VOICINGS };
 typedef struct {
@@ -76,6 +82,8 @@ typedef struct {
     float uncert;                      /* 0..1: the notes drift apart, the timbre wanders */
     float level;                       /* 0..1; 0 silences it */
     float tone;                        /* 0..1: its colour, dark .. open (a lowpass) */
+    float verb;                        /* 0..1: how much of it goes to the reverb */
+    float lfo_fold, lfo_index;         /* as a layer's */
     uint8_t voicing;                   /* GT_VOICING_* */
 } gt_pad_t;
 
