@@ -126,15 +126,22 @@ static inline uint32_t rnd(void)       /* xorshift32 */
 static inline float rnd01(void) { return (float)(rnd() >> 8) * (1.0f / 16777216.0f); }
 static inline float rnd11(void) { return rnd01() * 2.0f - 1.0f; }
 
-/* a new pattern: a line that mostly moves a note at a time or stays, a rest here and there, the first step always
- * a note */
+/* a new pattern, pulled toward the root so the key is heard (A minor's notes are C major's too: without a pull to A,
+ * the ear hears C). The first step is the root, and the line comes back to it or its octave often. Layer B, the
+ * anchor, keeps to the root, fifth and octave. A rest here and there */
 static void pattern_new(int l)
 {
-    int i, d = (int)(rnd() % 4u);
+    static const uint8_t ANCHOR[4] = {0, 0, 3, 5};   /* root (twice as likely), fifth, octave */
+    int i, d = 0;
     for (i = 0; i < GT_STEPS; i++) {
-        if (i) {
-            const uint32_t r = rnd() % 10u;
-            d += r < 3u ? 0 : r < 6u ? 1 : r < 9u ? -1 : ((rnd() & 1u) ? 2 : -2);
+        if (l == 1) {
+            d = i ? ANCHOR[rnd() & 3u] : 0;
+        } else if (i) {
+            const uint32_t r = rnd() % 12u;
+            if (r < 3u)
+                d = (d >= 4 && (rnd() & 1u)) ? 5 : 0;   /* home: the root, or its octave from above */
+            else
+                d += r < 5u ? 0 : r < 8u ? 1 : r < 11u ? -1 : ((rnd() & 1u) ? 2 : -2);
             if (d < 0)
                 d = -d;
             if (d > GT_DEGREES - 1)
@@ -442,8 +449,8 @@ static void step(int l)
         return;
     }
     gt_skipped[l] = 0;
-    /* stepped: the note may move for good, one along the set */
-    if (rnd01() < u * 0.08f) {
+    /* stepped: the note may move for good, one along the set (never the first step: it holds the root) */
+    if (p && rnd01() < u * 0.08f) {
         int d = (int)gt_deg[l][p] + ((rnd() & 1u) ? 1 : -1);
         if (d < 0)
             d = -d;
@@ -479,9 +486,9 @@ static void block(int32_t *out, uint32_t k, float gain)
 
     pad_block(k);
     pad_index = fm_clampf(pc->index * (1.0f + fm_clampf(pc->uncert, 0.0f, 1.0f) * 0.5f * pad_walk_index), 0.0f, 10.0f);
-    for (i = 0; i < GT_PAD_VOICES; i++) {   /* each note's breath, a third of a breath from the next */
-        const float br = fm_clampf(pc->breath, 0.0f, 1.0f), op = 0.2f + 0.65f * fm_clampf(pc->bright, 0.0f, 1.0f);
-        const float s = sine_at(pad_breath + (uint32_t)i * 1431655765u);
+    for (i = 0; i < GT_PAD_VOICES; i++) {   /* the root holds; the other two breathe, half a breath apart */
+        const float br = i ? fm_clampf(pc->breath, 0.0f, 1.0f) : 0.0f, op = 0.2f + 0.65f * fm_clampf(pc->bright, 0.0f, 1.0f);
+        const float s = sine_at(pad_breath + (uint32_t)i * 2147483648u);
         pad_drive[i] = pc->level > 0.0f && cur.playing ? op * (1.0f - br * 0.5f * (1.0f + s)) : 0.0f;
     }
 
@@ -544,7 +551,7 @@ static void block(int32_t *out, uint32_t k, float gain)
                     v->k_up = v->k_down = pad_k;
                 }
                 v->vac += (pad_drive[i] - v->vac) * v->k_up;
-                pad += voice_out(v, pad_index);
+                pad += voice_out(v, pad_index) * (i ? 1.0f : 1.4f);   /* the root a little forward: it is the key */
                 if ((pc->level <= 0.0f || !cur.playing) && v->vac < 2e-4f && fm_fabsf(v->vo) < 1e-5f)
                     v->busy = 0;
             }

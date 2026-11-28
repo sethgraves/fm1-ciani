@@ -53,8 +53,8 @@ typedef struct {
 
 #define GT_TICKS 12                    /* the shared clock's ticks a beat: x4 is 3 a step, x1/4 is 48 */
 
-/* the pad: three held notes, an open chord on the root, each gate breathing slowly and out of step with the others,
- * so it swells and settles but never drops out. The same voice as the layers (FM pair, folder, gate), held open */
+/* the pad: three held notes, an open chord on the root. The root holds steady; the other two breathe slowly, out of
+ * step with each other, so it swells and settles but never drops out. The same voice as the layers (FM pair, folder, gate), held open */
 #define GT_PAD_VOICES 3
 enum { GT_VOICING_ROOT, GT_VOICING_FIFTH, GT_VOICING_OPEN, GT_VOICING_CLOSE, GT_VOICINGS };
 typedef struct {
